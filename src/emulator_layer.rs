@@ -2528,9 +2528,7 @@ impl CPU6502 {
         if disassemble {
             println!("{:#06x} LSR A", self.pc);
         } else {
-            if self.accumulator & 1 > 0 {
-                self.assign_carry(true);
-            }
+            self.assign_carry(self.accumulator & 1 > 0);
             self.accumulator = self.accumulator >> 1;
         }
         self.inc_pc(1);
@@ -2542,9 +2540,7 @@ impl CPU6502 {
             println!("{:#06x} LSR ${:#04x}", self.pc, addr);
         } else {
             let effective = addr as u16;
-            if self.read_memory(effective) & 1 > 0 {
-                self.assign_carry(true);
-            }
+            self.assign_carry(self.read_memory(effective) & 1 > 0);
             self.write_memory(effective, self.read_memory(effective) >> 1);
         }
         self.inc_pc(2);
@@ -2556,9 +2552,7 @@ impl CPU6502 {
             println!("{:#06x} LSR ${}, X", self.pc, addr);
         } else {
             let effective = (addr + self.idx_x) as u16;
-            if self.read_memory(effective) & 1 > 0 {
-                self.assign_carry(true);
-            }
+            self.assign_carry(self.read_memory(effective) & 1 > 0);
             self.write_memory(effective, self.read_memory(effective) >> 1);
         }
         self.inc_pc(2);
@@ -2571,9 +2565,7 @@ impl CPU6502 {
         if disassemble {
             println!("{:#06x} LSR ${:#04x}", self.pc, addr);
         } else {
-            if self.read_memory(addr) & 1 > 0 {
-                self.assign_carry(true);
-            }
+            self.assign_carry(self.read_memory(addr) & 1 > 0);
             self.write_memory(addr, self.read_memory(addr) >> 1);
         }
         self.inc_pc(3);
@@ -2587,9 +2579,7 @@ impl CPU6502 {
             println!("{:#06x} LSR ${}, X", self.pc, addr);
         } else {
             let effective = addr + self.idx_x as u16;
-            if self.read_memory(effective) & 1 > 0 {
-                self.assign_carry(true);
-            }
+            self.assign_carry(self.read_memory(effective) & 1 > 0);
             self.write_memory(effective, self.read_memory(effective) >> 1);
         }
         self.inc_pc(3);
@@ -2599,10 +2589,10 @@ impl CPU6502 {
         if disassemble {
             println!("{:#06x} ROL A", self.pc);
         } else {
-            let should_set_carry = self.accumulator & 1 > 0;
+            let should_set_carry = self.accumulator & 0b10000000 > 0;
             self.accumulator = self.accumulator << 1;
             if self.carry_flag() {
-                self.accumulator = self.accumulator ^ 1;
+                self.accumulator = self.accumulator | 1;
             }
             if should_set_carry {
                 self.assign_carry(true);
@@ -2617,10 +2607,11 @@ impl CPU6502 {
             println!("{:#06x} ROL ${:#04x}", self.pc, addr);
         } else {
             let effective = addr as u16;
-            let should_set_carry = self.read_memory(effective) & 1 > 0;
-            self.write_memory(effective, self.read_memory(effective) << 1);
+            let val = self.read_memory(effective);
+            let should_set_carry = val & 0b10000000 > 0;
+            self.write_memory(effective, val << 1);
             if self.carry_flag() {
-                self.write_memory(effective, self.read_memory(effective) ^ 1);
+                self.write_memory(effective, val | 1);
             }
             if should_set_carry {
                 self.assign_carry(true);
@@ -2635,10 +2626,11 @@ impl CPU6502 {
             println!("{:#06x} ROL ${}, X", self.pc, addr);
         } else {
             let effective = (addr + self.idx_x) as u16;
-            let should_set_carry = self.read_memory(effective) & 1 > 0;
-            self.write_memory(effective, self.read_memory(effective) << 1);
+            let val = self.read_memory(effective);
+            let should_set_carry = val & 0b10000000 > 0;
+            self.write_memory(effective, val << 1);
             if self.carry_flag() {
-                self.write_memory(effective, self.read_memory(effective) ^ 1);
+                self.write_memory(effective, val | 1);
             }
             if should_set_carry {
                 self.assign_carry(true);
@@ -2654,10 +2646,11 @@ impl CPU6502 {
         if disassemble {
             println!("{:#06x} ROL ${:#04x}", self.pc, addr);
         } else {
-            let should_set_carry = self.read_memory(addr) & 1 > 0;
-            self.write_memory(addr, self.read_memory(addr) << 1);
+            let val = self.read_memory(addr);
+            let should_set_carry = val & 0b10000000 > 0;
+            self.write_memory(addr, val << 1);
             if self.carry_flag() {
-                self.write_memory(addr, self.read_memory(addr) ^ 1);
+                self.write_memory(addr, val | 1);
             }
             if should_set_carry {
                 self.assign_carry(true);
@@ -2674,10 +2667,11 @@ impl CPU6502 {
             println!("{:#06x} ROL ${}, X", self.pc, addr);
         } else {
             let effective = addr + self.idx_x as u16;
-            let should_set_carry = self.read_memory(effective as u16) & 1 > 0;
-            self.write_memory(effective, self.read_memory(effective) << 1);
+            let val = self.read_memory(effective);
+            let should_set_carry = val & 0b10000000 > 0;
+            self.write_memory(effective, val << 1);
             if self.carry_flag() {
-                self.write_memory(effective, self.read_memory(effective) ^ 1);
+                self.write_memory(effective, val | 1);
             }
             if should_set_carry {
                 self.assign_carry(true);
@@ -2693,7 +2687,7 @@ impl CPU6502 {
             let should_set_carry = self.accumulator & 1 > 0;
             self.accumulator = self.accumulator >> 1;
             if self.carry_flag() {
-                self.accumulator = self.accumulator ^ 0b10000000;
+                self.accumulator = self.accumulator | 0b10000000;
             }
             if should_set_carry {
                 self.assign_carry(true);
@@ -2707,10 +2701,11 @@ impl CPU6502 {
         if disassemble {
             println!("{:#06x} ROR ${:#04x}", self.pc, addr);
         } else {
-            let should_set_carry = self.read_memory(addr as u16) & 1 > 0;
-            self.write_memory(addr as u16, self.read_memory(addr as u16) >> 1);
+            let val = self.read_memory(addr as u16);
+            let should_set_carry = val & 1 > 0;
+            self.write_memory(addr as u16, val >> 1);
             if self.carry_flag() {
-                self.write_memory(addr as u16, self.read_memory(addr as u16) ^ 0b10000000);
+                self.write_memory(addr as u16, val | 0b10000000);
             }
             if should_set_carry {
                 self.assign_carry(true);
@@ -2725,10 +2720,11 @@ impl CPU6502 {
             println!("{:#06x} ROR ${}, X", self.pc, addr);
         } else {
             let effective = (addr + self.idx_x) as u16;
-            let should_set_carry = self.read_memory(effective) & 1 > 0;
-            self.write_memory(effective, self.read_memory(effective) >> 1);
+            let val = self.read_memory(effective);
+            let should_set_carry = val & 1 > 0;
+            self.write_memory(effective, val >> 1);
             if self.carry_flag() {
-                self.write_memory(effective, self.read_memory(effective) ^ 0b10000000);
+                self.write_memory(effective, val | 0b10000000);
             }
             if should_set_carry {
                 self.assign_carry(true);
@@ -2745,10 +2741,11 @@ impl CPU6502 {
             println!("{:#06x} ROR ${:#04x}", self.pc, addr);
         } else {
             let effective = addr as u16;
-            let should_set_carry = self.read_memory(effective) & 1 > 0;
-            self.write_memory(effective, self.read_memory(effective) >> 1);
+            let val = self.read_memory(effective);
+            let should_set_carry = val & 1 > 0;
+            self.write_memory(effective, val >> 1);
             if self.carry_flag() {
-                self.write_memory(effective, self.read_memory(effective) ^ 0b10000000);
+                self.write_memory(effective, val | 0b10000000);
             }
             if should_set_carry {
                 self.assign_carry(true);
@@ -2765,10 +2762,11 @@ impl CPU6502 {
             println!("{:#06x} ROR ${}, X", self.pc, addr);
         } else {
             let effective = addr + self.idx_x as u16;
-            let should_set_carry = self.read_memory(effective) & 1 > 0;
-            self.write_memory(effective, self.read_memory(effective) >> 1);
+            let val = self.read_memory(effective);
+            let should_set_carry = val & 1 > 0;
+            self.write_memory(effective, val >> 1);
             if self.carry_flag() {
-                self.write_memory(effective, self.read_memory(effective) ^ 0b10000000);
+                self.write_memory(effective, val | 0b10000000);
             }
             if should_set_carry {
                 self.assign_carry(true);
