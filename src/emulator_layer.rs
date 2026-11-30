@@ -2204,7 +2204,9 @@ impl CPU6502 {
         if disassemble {
             println!("{:#06x} BRK", self.pc);
         } else {
-            // TODO IMPL
+            self.push((self.pc + 2) as u8);
+            self.push(self.psr);
+            self.assign_interrupt(true);
         }
         self.inc_pc(1);
     }
@@ -2429,35 +2431,57 @@ impl CPU6502 {
 
     // Stack Ops
 
+    fn push(&mut self, value: u8) {
+        // This is a constant value added to the SP to get the actual stack address, 
+        // see page 123 of the MCS6500 Family Programming manual
+        let offset_addr: u16 = 0x0100;
+        let stack_addr = offset_addr + self.sp as u16;
+        self.write_memory(stack_addr, value);
+        self.sp -= 1;
+    }
+
+    fn pull(&mut self) -> u8 {
+        self.sp -= 1;
+        // This is a constant value added to the SP to get the actual stack address, 
+        // see page 123 of the MCS6500 Family Programming manual
+        let offset_addr: u16 = 0x0100;
+        let stack_addr = offset_addr + self.sp as u16;
+        self.read_memory(stack_addr)
+    }
+
     fn pha(&mut self, disassemble: bool) {
         if disassemble {
             println!("{:#06x} PHA", self.pc);
+        } else {
+            self.push(self.accumulator);
         }
-        // TODO IMPL
         self.inc_pc(1);
     }
 
     fn php(&mut self, disassemble: bool) {
         if disassemble {
             println!("{:#06x} PHP", self.pc);
+        } else {
+            self.push(self.psr);
         }
-        // TODO IMPL
         self.inc_pc(1);
     }
 
     fn pla(&mut self, disassemble: bool) {
         if disassemble {
             println!("{:#06x} PLA", self.pc);
+        } else {
+            self.accumulator = self.pull();
         }
-        // TODO IMPL
         self.inc_pc(1);
     }
 
     fn plp(&mut self, disassemble: bool) {
         if disassemble {
             println!("{:#06x} PLP", self.pc);
+        } else {
+            self.psr = self.pull();
         }
-        // TODO IMPL
         self.inc_pc(1);
     }
 
