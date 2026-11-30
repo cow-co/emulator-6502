@@ -2293,7 +2293,9 @@ impl CPU6502 {
     /// Sets the necessary flags but does *not* increment PC
     fn cmp(&mut self, value: u8) {
         let res = self.accumulator - value;
-        // TODO Set flags
+        self.assign_zero(res == 0);
+        self.assign_negative(res & 128 > 0);
+        self.assign_carry(value <= self.accumulator);
     }
 
     fn cmp_imm(&mut self, disassemble: bool) {
@@ -2368,25 +2370,21 @@ impl CPU6502 {
     }
 
     fn cmp_indirect_x(&mut self, disassemble: bool) {
-        // TODO IMPL
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} CMP (${}, X)", self.pc, addr);
         } else {
-            let val = self.read_memory(addr as u16);
-            self.cmp(val);
+            self.cmp(self.get_indexed_indirect_value(addr));
         }
         self.inc_pc(2);
     }
 
     fn cmp_indirect_y(&mut self, disassemble: bool) {
-        // TODO IMPL
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} CMP (${}), Y", self.pc, addr);
         } else {
-            let val = self.read_memory(addr as u16);
-            self.cmp(val);
+            self.cmp(self.get_indirect_indexed_value(addr));
         }
         self.inc_pc(2);
     }
@@ -2395,8 +2393,10 @@ impl CPU6502 {
     /// 
     /// Sets the necessary flags but does *not* increment PC
     fn cpx(&mut self, value: u8) {
-        let res = self.accumulator - value;
-        // TODO Set flags
+        let res = self.idx_x - value;
+        self.assign_zero(res == 0);
+        self.assign_negative(res & 128 > 0);
+        self.assign_carry(value <= self.idx_x);
     }
 
     fn cpx_imm(&mut self, disassemble: bool) {
@@ -2437,8 +2437,10 @@ impl CPU6502 {
     /// 
     /// Sets the necessary flags but does *not* increment PC
     fn cpy(&mut self, value: u8) {
-        let res = self.accumulator - value;
-        // TODO Set flags
+        let res = self.idx_y - value;
+        self.assign_zero(res == 0);
+        self.assign_negative(res & 128 > 0);
+        self.assign_carry(value <= self.idx_y);
     }
 
     fn cpy_imm(&mut self, disassemble: bool) {
