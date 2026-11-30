@@ -1356,6 +1356,24 @@ impl CPU6502 {
         self.execution_complete || self.pc > program_end_addr
     }
 
+    /// For use with the X register
+    fn get_indexed_indirect_value(&self, addr: u8) -> u8{
+        let indexed = addr + self.idx_x;
+        let effective_low = self.read_memory(indexed as u16);
+        let effective_high = self.read_memory((indexed + 1) as u16);
+        let effective = double_byte_from_two_single_bytes(effective_low, effective_high);
+        self.read_memory(effective)
+    }
+
+    /// For use with the Y register
+    fn get_indirect_indexed_value(&self, addr: u8) -> u8{
+        let effective_low = self.read_memory(addr as u16);
+        let effective_high = self.read_memory((addr + 1) as u16);
+        let effective = double_byte_from_two_single_bytes(effective_low, effective_high);
+        let indexed = effective + self.idx_y as u16;
+        self.read_memory(indexed)
+    }
+
     fn inc_pc(&mut self, amount: u16) {
         if self.pc as usize + amount as usize >= self.memory.len() {
             self.execution_complete = true;
@@ -1533,9 +1551,21 @@ impl CPU6502 {
     /// 
     /// Sets all the necessary flags; does *not* increment PC.
     fn adc(&mut self, value: u8) -> () {
-        // TODO Determine if there'll be a carry
-        self.accumulator = self.accumulator + value + (self.carry_flag() as u8);
-        // TODO Set flags
+        let res_with_carry: u16 = self.accumulator as u16 + value as u16 + self.carry_flag() as u16;
+        let res: u8 = self.accumulator.wrapping_add(value).wrapping_add(self.carry_flag() as u8);
+
+        self.assign_carry(res_with_carry & 256 > 0);
+        self.assign_negative(res & 128 > 0);
+        self.assign_zero(res == 0);
+        if (self.accumulator & 128 == 0) && (value & 128 == 0) {
+            self.assign_overflow(res & 128 > 0);
+        } else if (self.accumulator & 128 > 0) && (value & 128 > 0) {
+            self.assign_overflow(res & 128 == 0);
+        } else {
+            self.assign_overflow(false);
+        }
+
+        self.accumulator = res;
     }
 
     fn adc_imm(&mut self, disassemble: bool) -> () {
@@ -1615,9 +1645,7 @@ impl CPU6502 {
         if disassemble {
             println!("{:#06x} ADC (${}, X)", self.pc, addr);
         } else {
-            // TODO IMPL
-            let val = self.read_memory((addr + self.idx_x) as u16);
-            self.adc(val);
+            self.adc(self.get_indexed_indirect_value(addr));
         }
         self.inc_pc(2);
     }
@@ -1627,9 +1655,7 @@ impl CPU6502 {
         if disassemble {
             println!("{:#06x} ADC (${}), Y", self.pc, addr);
         } else {
-            // TODO IMPL
-            let val = self.read_memory((addr + self.idx_x) as u16);
-            self.adc(val);
+            self.adc(self.get_indirect_indexed_value(addr));
         }
         self.inc_pc(2);
     }
@@ -1638,8 +1664,10 @@ impl CPU6502 {
     /// 
     /// Sets the necessary flags but does *not* increment PC
     fn dec(&mut self, addr: u16) -> () {
-        self.write_memory(addr, self.read_memory(addr) - 1);
-        // TODO Set flags
+        let res = self.read_memory(addr) - 1;   // FIXME This should probably be a wrapping_subtract?
+        self.write_memory(addr, res);
+        self.assign_negative(res & 128 > 0);
+        self.assign_zero(res == 0);
     }
 
     fn dec_zero_page(&mut self, disassemble: bool) {
@@ -1692,6 +1720,8 @@ impl CPU6502 {
             println!("{:#06x} DEX", self.pc);
         } else {
             self.idx_x -= 1;
+            self.assign_negative(self.idx_x & 128 > 0);
+            self.assign_zero(self.idx_x == 0);
         }
         self.inc_pc(1);
     }
@@ -1701,6 +1731,8 @@ impl CPU6502 {
             println!("{:#06x} DEY", self.pc);
         } else {
             self.idx_y -= 1;
+            self.assign_negative(self.idx_y & 128 > 0);
+            self.assign_zero(self.idx_y == 0);
         }
         self.inc_pc(1);
     }
@@ -1709,8 +1741,10 @@ impl CPU6502 {
     /// 
     /// Sets the necessary flags but does *not* increment PC
     fn inc(&mut self, addr: u16) -> () {
-        self.write_memory(addr, self.read_memory(addr) + 1);
-        // TODO Set flags
+        let res = self.read_memory(addr) + 1;   // FIXME This should probably be a wrapping_add?
+        self.write_memory(addr, res);
+        self.assign_negative(res & 128 > 0);
+        self.assign_zero(res == 0);
     }
 
     fn inc_zero_page(&mut self, disassemble: bool) {
@@ -1763,6 +1797,8 @@ impl CPU6502 {
             println!("{:#06x} INX", self.pc);
         } else {
             self.idx_x += 1;
+            self.assign_negative(self.idx_x & 128 > 0);
+            self.assign_zero(self.idx_x == 0);
         }
         self.inc_pc(1);
     }
@@ -1772,6 +1808,8 @@ impl CPU6502 {
             println!("{:#06x} INY", self.pc);
         } else {
             self.idx_y += 1;
+            self.assign_negative(self.idx_y & 128 > 0);
+            self.assign_zero(self.idx_y == 0);
         }
         self.inc_pc(1);
     }
@@ -1780,9 +1818,21 @@ impl CPU6502 {
     /// 
     /// Sets all the necessary flags; does *not* increment PC.
     fn sbc(&mut self, value: u8) -> () {
-        // TODO Determine if there'll be a carry
-        self.accumulator = self.accumulator - value - (self.carry_flag() as u8);
-        // TODO Set flags
+        let res_with_carry: u16 = self.accumulator as u16 - value as u16 - self.carry_flag() as u16;
+        let res: u8 = self.accumulator.wrapping_sub(value).wrapping_sub(self.carry_flag() as u8);
+
+        self.assign_carry(res_with_carry & 256 > 0);
+        self.assign_negative(res & 128 > 0);
+        self.assign_zero(res == 0);
+        if (self.accumulator & 128 == 0) && (value & 128 == 0) {
+            self.assign_overflow(res & 128 > 0);
+        } else if (self.accumulator & 128 > 0) && (value & 128 > 0) {
+            self.assign_overflow(res & 128 == 0);
+        } else {
+            self.assign_overflow(false);
+        }
+
+        self.accumulator = res;
     }
 
     fn sbc_imm(&mut self, disassemble: bool) -> () {
@@ -1862,9 +1912,7 @@ impl CPU6502 {
         if disassemble {
             println!("{:#06x} SBC (${}, X)", self.pc, addr);
         } else {
-            // TODO IMPL
-            let val = self.read_memory((addr + self.idx_x) as u16);
-            self.sbc(val);
+            self.sbc(self.get_indexed_indirect_value(addr));
         }
         self.inc_pc(2);
     }
@@ -1874,9 +1922,7 @@ impl CPU6502 {
         if disassemble {
             println!("{:#06x} SBC (${}), Y", self.pc, addr);
         } else {
-            // TODO IMPL
-            let val = self.read_memory((addr + self.idx_x) as u16);
-            self.sbc(val);
+            self.sbc(self.get_indirect_indexed_value(addr));
         }
         self.inc_pc(2);
     }
