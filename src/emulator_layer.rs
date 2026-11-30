@@ -1935,7 +1935,8 @@ impl CPU6502 {
     /// Sets all the necessary flags; does *not* increment PC.
     fn and(&mut self, value: u8) -> () {
         self.accumulator = self.accumulator & value;
-        // TODO Set flags
+        self.assign_negative(self.accumulator & 128 > 0);
+        self.assign_zero(self.accumulator == 0);
     }
 
     fn and_imm(&mut self, disassemble: bool) -> () {
@@ -2010,29 +2011,21 @@ impl CPU6502 {
     }
 
     fn and_indirect_x(&mut self, disassemble: bool) -> () {
-        // TODO IMPL
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
-        let addr = double_byte_from_two_single_bytes(low, high);
+        let addr = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} AND (${}, X)", self.pc, addr);
         } else {
-            let val = self.read_memory(addr);
-            self.and(val);
+            self.and(self.get_indexed_indirect_value(addr));
         }
         self.inc_pc(2);
     }
 
     fn and_indirect_y(&mut self, disassemble: bool) -> () {
-        // TODO IMPL
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
-        let addr = double_byte_from_two_single_bytes(low, high);
+        let addr = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} AND (${}), Y", self.pc, addr);
         } else {
-            let val = self.read_memory(addr);
-            self.and(val);
+            self.and(self.get_indirect_indexed_value(addr));
         }
         self.inc_pc(2);
     }
@@ -2042,7 +2035,8 @@ impl CPU6502 {
     /// Sets the necessary flags but does *not* increment PC
     fn ora(&mut self, value: u8) {
         self.accumulator = self.accumulator | value;
-        // TODO Set flags
+        self.assign_negative(self.accumulator & 128 > 0);
+        self.assign_zero(self.accumulator == 0);
     }
 
     fn ora_imm(&mut self, disassemble: bool) {
@@ -2117,25 +2111,21 @@ impl CPU6502 {
     }
 
     fn ora_indirect_x(&mut self, disassemble: bool) {
-        // TODO IMPL
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} ORA (${}, X)", self.pc, addr);
         } else {
-            let val = self.read_memory(addr as u16);
-            self.ora(val);
+            self.ora(self.get_indexed_indirect_value(addr));
         }
         self.inc_pc(2);
     }
 
     fn ora_indirect_y(&mut self, disassemble: bool) {
-        // TODO IMPL
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} ORA (${}), Y", self.pc, addr);
         } else {
-            let val = self.read_memory(addr as u16);
-            self.ora(val);
+            self.ora(self.get_indirect_indexed_value(addr));
         }
         self.inc_pc(2);
     }
@@ -2145,7 +2135,8 @@ impl CPU6502 {
     /// Sets the necessary flags but does *not* increment PC
     fn eor(&mut self, value: u8) {
         self.accumulator = self.accumulator ^ value;
-        // TODO Set flags
+        self.assign_negative(self.accumulator & 128 > 0);
+        self.assign_zero(self.accumulator == 0);
     }
 
     fn eor_imm(&mut self, disassemble: bool) {
@@ -2220,25 +2211,21 @@ impl CPU6502 {
     }
 
     fn eor_indirect_x(&mut self, disassemble: bool) {
-        // TODO IMPL
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} EOR (${}, X)", self.pc, addr);
         } else {
-            let val = self.read_memory(addr as u16);
-            self.eor(val);
+            self.eor(self.get_indexed_indirect_value(addr));
         }
         self.inc_pc(2);
     }
 
     fn eor_indirect_y(&mut self, disassemble: bool) {
-        // TODO IMPL
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} EOR (${}), Y", self.pc, addr);
         } else {
-            let val = self.read_memory(addr as u16);
-            self.eor(val);
+            self.eor(self.get_indirect_indexed_value(addr));
         }
         self.inc_pc(2);
     }
