@@ -1357,21 +1357,29 @@ impl CPU6502 {
     }
 
     /// For use with the X register
-    fn get_indexed_indirect_value(&self, addr: u8) -> u8{
+    fn get_indexed_indirect_addr(&self, addr: u8) -> u16 {
         let indexed = addr + self.idx_x;
         let effective_low = self.read_memory(indexed as u16);
         let effective_high = self.read_memory((indexed + 1) as u16);
+        double_byte_from_two_single_bytes(effective_low, effective_high)
+    }
+
+    /// For use with the Y register
+    fn get_indirect_indexed_addr(&self, addr: u8) -> u16 {
+        let effective_low = self.read_memory(addr as u16);
+        let effective_high = self.read_memory((addr + 1) as u16);
         let effective = double_byte_from_two_single_bytes(effective_low, effective_high);
-        self.read_memory(effective)
+        effective + self.idx_y as u16
+    }
+
+    /// For use with the X register
+    fn get_indexed_indirect_value(&self, addr: u8) -> u8{
+        self.read_memory(self.get_indexed_indirect_addr(addr))
     }
 
     /// For use with the Y register
     fn get_indirect_indexed_value(&self, addr: u8) -> u8{
-        let effective_low = self.read_memory(addr as u16);
-        let effective_high = self.read_memory((addr + 1) as u16);
-        let effective = double_byte_from_two_single_bytes(effective_low, effective_high);
-        let indexed = effective + self.idx_y as u16;
-        self.read_memory(indexed)
+        self.read_memory(self.get_indirect_indexed_addr(addr))
     }
 
     fn inc_pc(&mut self, amount: u16) {
@@ -3246,7 +3254,6 @@ impl CPU6502 {
         if disassemble {
             println!("{:#06x} STA ${}, X", self.pc, addr);
         } else {
-            // TODO Check Impl
             self.sta((addr + self.idx_x) as u16);
         }
         self.inc_pc(2);
@@ -3271,7 +3278,6 @@ impl CPU6502 {
         if disassemble {
             println!("{:#06x} STA ${}, X", self.pc, addr);
         } else {
-            // TODO Check impl
             self.sta(addr + self.idx_x as u16);
         }
         self.inc_pc(3);
@@ -3284,7 +3290,6 @@ impl CPU6502 {
         if disassemble {
             println!("{:#06x} STA ${}, X", self.pc, addr);
         } else {
-            // TODO Check impl
             self.sta(addr + self.idx_y as u16);
         }
         self.inc_pc(3);
@@ -3295,7 +3300,7 @@ impl CPU6502 {
         if disassemble {
             println!("{:#06x} STA (${}, X)", self.pc, addr);
         } else {
-            // TODO IMPL
+            self.sta(self.get_indexed_indirect_addr(addr));
         }
         self.inc_pc(2);
     }
@@ -3305,7 +3310,7 @@ impl CPU6502 {
         if disassemble {
             println!("{:#06x} STA (${}), Y", self.pc, addr);
         } else {
-            // TODO IMPL
+            self.sta(self.get_indirect_indexed_addr(addr));
         }
         self.inc_pc(2);
     }
@@ -3325,7 +3330,6 @@ impl CPU6502 {
         if disassemble {
             println!("{:#06x} STX ${}, Y", self.pc, addr);
         } else {
-            // TODO Check Impl
             self.stx((addr + self.idx_y) as u16);
         }
         self.inc_pc(2);
@@ -3358,7 +3362,6 @@ impl CPU6502 {
         if disassemble {
             println!("{:#06x} STY ${}, X", self.pc, addr);
         } else {
-            // TODO Check Impl
             self.sty((addr + self.idx_x) as u16);
         }
         self.inc_pc(2);
@@ -3381,6 +3384,8 @@ impl CPU6502 {
             println!("{:#06x} TAX", self.pc);
         } else {
             self.idx_x = self.accumulator;
+            self.assign_negative(self.idx_x & 128 > 0);
+            self.assign_zero(self.idx_x == 0);
         }
         self.inc_pc(1);
     }
@@ -3390,6 +3395,8 @@ impl CPU6502 {
             println!("{:#06x} TAY", self.pc);
         } else {
             self.idx_y = self.accumulator;
+            self.assign_negative(self.idx_y & 128 > 0);
+            self.assign_zero(self.idx_y == 0);
         }
         self.inc_pc(1);
     }
@@ -3399,6 +3406,8 @@ impl CPU6502 {
             println!("{:#06x} TYA", self.pc);
         } else {
             self.accumulator = self.idx_y;
+            self.assign_negative(self.accumulator & 128 > 0);
+            self.assign_zero(self.accumulator == 0);
         }
         self.inc_pc(1);
     }
@@ -3408,6 +3417,8 @@ impl CPU6502 {
             println!("{:#06x} TSX", self.pc);
         } else {
             self.idx_x = self.sp;
+            self.assign_negative(self.idx_x & 128 > 0);
+            self.assign_zero(self.idx_x == 0);
         }
         self.inc_pc(1);
     }
@@ -3417,6 +3428,8 @@ impl CPU6502 {
             println!("{:#06x} TXA", self.pc);
         } else {
             self.accumulator = self.idx_x;
+            self.assign_negative(self.accumulator & 128 > 0);
+            self.assign_zero(self.accumulator == 0);
         }
         self.inc_pc(1);
     }
