@@ -2995,24 +2995,27 @@ impl CPU6502 {
     /// 
     /// Sets flags but does *not* set PC.
     fn lda(&mut self, value: u8) {
-        // TODO Set flags
         self.accumulator = value;
+        self.assign_negative(self.accumulator & 128 > 0);
+        self.assign_zero(self.accumulator == 0);
     }
 
     /// Loads the given value into the X index register.
     /// 
     /// Sets flags but does *not* set PC.
     fn ldx(&mut self, value: u8) {
-        // TODO Set flags
         self.idx_x = value;
+        self.assign_negative(self.idx_x & 128 > 0);
+        self.assign_zero(self.idx_x == 0);
     }
 
     /// Loads the given value into the Y index register.
     /// 
     /// Sets flags but does *not* set PC.
     fn ldy(&mut self, value: u8) {
-        // TODO Set flags
         self.idx_y = value;
+        self.assign_negative(self.idx_y & 128 > 0);
+        self.assign_zero(self.idx_y == 0);
     }
 
     /// Stores accumulator in addr
@@ -3062,7 +3065,6 @@ impl CPU6502 {
         if disassemble {
             println!("{:#06x} LDA ${}, X", self.pc, addr);
         } else {
-            // TODO Check Impl
             let value = self.read_memory((addr + self.idx_x) as u16);
             self.lda(value);
         }
@@ -3110,7 +3112,7 @@ impl CPU6502 {
         if disassemble {
             println!("{:#06x} LDA (${}, X)", self.pc, addr);
         } else {
-            // TODO IMPL
+            self.lda(self.get_indexed_indirect_value(addr));
         }
         self.inc_pc(2);
     }
@@ -3120,7 +3122,7 @@ impl CPU6502 {
         if disassemble {
             println!("{:#06x} LDA (${}), Y", self.pc, addr);
         } else {
-            // TODO IMPL
+            self.lda(self.get_indirect_indexed_value(addr));
         }
         self.inc_pc(2);
     }
@@ -3151,7 +3153,6 @@ impl CPU6502 {
         if disassemble {
             println!("{:#06x} LDX ${}, Y", self.pc, addr);
         } else {
-            // TODO Check Impl
         let value = self.read_memory((addr + self.idx_y) as u16);
             self.ldx(value);
         }
@@ -3208,7 +3209,6 @@ impl CPU6502 {
         if disassemble {
             println!("{:#06x} LDY ${}, Y", self.pc, addr);
         } else {
-            // TODO Check Impl
             let value = self.read_memory((addr + self.idx_x) as u16);
             self.ldy(value);
         }
