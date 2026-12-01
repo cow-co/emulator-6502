@@ -2843,68 +2843,69 @@ impl CPU6502 {
     }
 
     // Branches/Jumps
+
     fn branch(&mut self, relative_addr: u8) {
-        // TODO IMPL
+        self.pc += relative_addr as u16;
     }
 
     fn bcc(&mut self, disassemble: bool) {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} BCC ${:#04x}", self.pc, addr);
-            self.inc_pc(2);
         } else if !self.carry_flag() {
             self.branch(addr);
         }
+        self.inc_pc(2);
     }
 
     fn bcs(&mut self, disassemble: bool) {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} BCS ${:#04x}", self.pc, addr);
-            self.inc_pc(2);
         } else if self.carry_flag() {
             self.branch(addr);
         }
+        self.inc_pc(2); 
     }
 
     fn beq(&mut self, disassemble: bool) {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} BEQ ${:#04x}", self.pc, addr);
-            self.inc_pc(2);
         } else if self.zero_flag() {
             self.branch(addr);
         }
+        self.inc_pc(2);
     }
 
     fn bmi(&mut self, disassemble: bool) {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} BMI ${:#04x}", self.pc, addr);
-            self.inc_pc(2);
         } else if self.negative_flag() {
             self.branch(addr);
         }
+        self.inc_pc(2);
     }
 
     fn bne(&mut self, disassemble: bool) {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} BNE ${:#04x}", self.pc, addr);
-            self.inc_pc(2);
         } else if !self.zero_flag() {
             self.branch(addr);
         }
+        self.inc_pc(2); 
     }
 
     fn bpl(&mut self, disassemble: bool) {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} BPL ${:#04x}", self.pc, addr);
-            self.inc_pc(2);
         } else if !self.negative_flag() {
             self.branch(addr);
         }
+        self.inc_pc(2);
     }
 
     fn bvc(&mut self, disassemble: bool) {
@@ -2915,16 +2916,17 @@ impl CPU6502 {
         } else if !self.overflow_flag() {
             self.branch(addr);
         }
+        self.inc_pc(2);
     }
 
     fn bvs(&mut self, disassemble: bool) {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} BVS ${:#04x}", self.pc, addr);
-            self.inc_pc(2);
         } else if self.overflow_flag() {
             self.branch(addr);
         }
+        self.inc_pc(2);
     }
 
     fn jmp(&mut self, addr: u16) {
@@ -2966,7 +2968,9 @@ impl CPU6502 {
             println!("{:#06x} JSR ${:#04x}", self.pc, addr);
             self.inc_pc(3);
         } else {
-            // TODO IMPL (save PC+2 onto stack)
+            self.inc_pc(2);
+            self.push(self.pcl()); 
+            self.push(self.pch());
             self.jmp(addr);
         }
     }
@@ -2976,7 +2980,10 @@ impl CPU6502 {
             println!("{:#06x} RTI", self.pc);
             self.inc_pc(1);
         } else {
-            // TODO IMPL (Pull PSR and PC from stack)
+            self.psr = self.pull();
+            let low = self.pull();
+            let high = self.pull();
+            self.pc = double_byte_from_two_single_bytes(low, high);
         }
     }
 
@@ -2984,7 +2991,9 @@ impl CPU6502 {
         if disassemble {
             println!("{:#06x} RTS", self.pc);
         } else {
-            // TODO IMPL (Pull PC from stack - the increment by one belowthen puts PC where it should be)
+            let low = self.pull();
+            let high = self.pull();
+            self.pc = double_byte_from_two_single_bytes(low, high);
         }
         self.inc_pc(1);
     }
