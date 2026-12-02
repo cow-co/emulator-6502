@@ -2171,8 +2171,14 @@ impl CPU6502 {
 
     // Branches/Jumps
 
+    /// Branches use relative addressing which uses *signed* arithmetic
     fn branch(&mut self, relative_addr: u8) {
-        self.pc += relative_addr as u16;
+        // Represents a negative number
+        if relative_addr & 128 > 0 {
+            self.pc -= ((!relative_addr) - 1) as u16;
+        } else {
+            self.pc += relative_addr as u16;
+        }
     }
 
     fn bcc(&mut self, disassemble: bool) -> u32 {
@@ -2182,8 +2188,9 @@ impl CPU6502 {
         } else if !self.carry_flag() {
             self.branch(addr);
         }
+        let old_pch = self.pch();
         self.inc_pc(2);
-        // TODO A function to calculate if we cross a page boundary
+        if old_pch == self.pch() { 3 } else { 4 }
     }
 
     fn bcs(&mut self, disassemble: bool) -> u32 {
@@ -2193,8 +2200,9 @@ impl CPU6502 {
         } else if self.carry_flag() {
             self.branch(addr);
         }
+        let old_pch = self.pch();
         self.inc_pc(2); 
-        // TODO A function to calculate if we cross a page boundary
+        if old_pch == self.pch() { 3 } else { 4 }
     }
 
     fn beq(&mut self, disassemble: bool) -> u32 {
@@ -2204,8 +2212,9 @@ impl CPU6502 {
         } else if self.zero_flag() {
             self.branch(addr);
         }
+        let old_pch = self.pch();
         self.inc_pc(2);
-        // TODO A function to calculate if we cross a page boundary
+        if old_pch == self.pch() { 3 } else { 4 }
     }
 
     fn bmi(&mut self, disassemble: bool) -> u32 {
@@ -2215,8 +2224,9 @@ impl CPU6502 {
         } else if self.negative_flag() {
             self.branch(addr);
         }
+        let old_pch = self.pch();
         self.inc_pc(2);
-        // TODO A function to calculate if we cross a page boundary
+        if old_pch == self.pch() { 3 } else { 4 }
     }
 
     fn bne(&mut self, disassemble: bool) -> u32 {
@@ -2226,8 +2236,9 @@ impl CPU6502 {
         } else if !self.zero_flag() {
             self.branch(addr);
         }
+        let old_pch = self.pch();
         self.inc_pc(2); 
-        // TODO A function to calculate if we cross a page boundary
+        if old_pch == self.pch() { 3 } else { 4 }
     }
 
     fn bpl(&mut self, disassemble: bool) -> u32 {
@@ -2237,8 +2248,9 @@ impl CPU6502 {
         } else if !self.negative_flag() {
             self.branch(addr);
         }
+        let old_pch = self.pch();
         self.inc_pc(2);
-        // TODO A function to calculate if we cross a page boundary
+        if old_pch == self.pch() { 3 } else { 4 }
     }
 
     fn bvc(&mut self, disassemble: bool) -> u32 {
@@ -2249,8 +2261,9 @@ impl CPU6502 {
         } else if !self.overflow_flag() {
             self.branch(addr);
         }
+        let old_pch = self.pch();
         self.inc_pc(2);
-        // TODO A function to calculate if we cross a page boundary
+        if old_pch == self.pch() { 3 } else { 4 }
     }
 
     fn bvs(&mut self, disassemble: bool) -> u32 {
@@ -2260,8 +2273,9 @@ impl CPU6502 {
         } else if self.overflow_flag() {
             self.branch(addr);
         }
+        let old_pch = self.pch();
         self.inc_pc(2);
-        // TODO A function to calculate if we cross a page boundary
+        if old_pch == self.pch() { 3 } else { 4 }
     }
 
     fn jmp(&mut self, addr: u16) {
