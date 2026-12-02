@@ -810,7 +810,7 @@ impl CPU6502 {
         self.accumulator = res;
     }
 
-    fn adc_imm(&mut self, disassemble: bool) -> () {
+    fn adc_imm(&mut self, disassemble: bool) -> u32 {
         let imm = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} ADC #{:#04x}", self.pc, imm);
@@ -818,10 +818,11 @@ impl CPU6502 {
             self.adc(imm);
         }
         self.inc_pc(2);
+        2
 
     }
 
-    fn adc_zero_page(&mut self, disassemble: bool) -> () {
+    fn adc_zero_page(&mut self, disassemble: bool) -> u32 {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} ADC ${:#04x}", self.pc, addr);
@@ -830,9 +831,10 @@ impl CPU6502 {
             self.adc(val);
         }
         self.inc_pc(2);
+        3
     }
 
-    fn adc_zero_page_x(&mut self, disassemble: bool) -> () {
+    fn adc_zero_page_x(&mut self, disassemble: bool) -> u32 {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} ADC ${}, X", self.pc, addr);
@@ -841,9 +843,10 @@ impl CPU6502 {
             self.adc(val);
         }
         self.inc_pc(2);
+        4
     }
 
-    fn adc_absolute(&mut self, disassemble: bool) -> () {
+    fn adc_absolute(&mut self, disassemble: bool) -> u32 {
         let low = self.read_memory(self.pc + 1);
         let high = self.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
@@ -854,9 +857,10 @@ impl CPU6502 {
             self.adc(val);
         }
         self.inc_pc(3);
+        4
     }
 
-    fn adc_absolute_x(&mut self, disassemble: bool) -> () {
+    fn adc_absolute_x(&mut self, disassemble: bool) -> u32 {
         let low = self.read_memory(self.pc + 1);
         let high = self.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
@@ -867,9 +871,10 @@ impl CPU6502 {
             self.adc(val);
         }
         self.inc_pc(3);
+        // TODO Determine page crossing
     }
 
-    fn adc_absolute_y(&mut self, disassemble: bool) -> () {
+    fn adc_absolute_y(&mut self, disassemble: bool) -> u32 {
         let low = self.read_memory(self.pc + 1);
         let high = self.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
@@ -880,9 +885,10 @@ impl CPU6502 {
             self.adc(val);
         }
         self.inc_pc(3);
+        // TODO Determine page crossing
     }
 
-    fn adc_indirect_x(&mut self, disassemble: bool) -> () {
+    fn adc_indirect_x(&mut self, disassemble: bool) -> u32 {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} ADC (${}, X)", self.pc, addr);
@@ -890,9 +896,10 @@ impl CPU6502 {
             self.adc(self.get_indexed_indirect_value(addr));
         }
         self.inc_pc(2);
+        6
     }
 
-    fn adc_indirect_y(&mut self, disassemble: bool) -> () {
+    fn adc_indirect_y(&mut self, disassemble: bool) -> u32 {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} ADC (${}), Y", self.pc, addr);
@@ -900,6 +907,7 @@ impl CPU6502 {
             self.adc(self.get_indirect_indexed_value(addr));
         }
         self.inc_pc(2);
+        // TODO Determine page crossing
     }
 
     /// Decrement memory by one
@@ -920,6 +928,7 @@ impl CPU6502 {
             self.dec(addr as u16);
         }
         self.inc_pc(2);
+        5
     }
 
     fn dec_zero_page_x(&mut self, disassemble: bool) -> u32 {
@@ -931,6 +940,7 @@ impl CPU6502 {
             self.dec(effective);
         }
         self.inc_pc(2);
+        6
     }
 
     fn dec_absolute(&mut self, disassemble: bool) -> u32 {
@@ -943,6 +953,7 @@ impl CPU6502 {
             self.dec(addr);
         }
         self.inc_pc(3);
+        6
     }
 
     fn dec_absolute_x(&mut self, disassemble: bool) -> u32 {
@@ -955,6 +966,7 @@ impl CPU6502 {
             self.dec(addr + self.idx_x as u16);
         }
         self.inc_pc(3);
+        7
     }
 
     fn dex(&mut self, disassemble: bool) -> u32 {
@@ -966,6 +978,7 @@ impl CPU6502 {
             self.assign_zero(self.idx_x == 0);
         }
         self.inc_pc(1);
+        2
     }
 
     fn dey(&mut self, disassemble: bool) -> u32 {
@@ -977,6 +990,7 @@ impl CPU6502 {
             self.assign_zero(self.idx_y == 0);
         }
         self.inc_pc(1);
+        2
     }
 
     /// Increment memory by one
@@ -997,6 +1011,7 @@ impl CPU6502 {
             self.inc(addr as u16);
         }
         self.inc_pc(2);
+        5
     }
 
     fn inc_zero_page_x(&mut self, disassemble: bool) -> u32 {
@@ -1008,6 +1023,7 @@ impl CPU6502 {
             self.inc(effective);
         }
         self.inc_pc(2);
+        6
     }
 
     fn inc_absolute(&mut self, disassemble: bool) -> u32 {
@@ -1020,6 +1036,7 @@ impl CPU6502 {
             self.inc(addr);
         }
         self.inc_pc(3);
+        6
     }
 
     fn inc_absolute_x(&mut self, disassemble: bool) -> u32 {
@@ -1032,6 +1049,7 @@ impl CPU6502 {
             self.inc(addr + self.idx_x as u16);
         }
         self.inc_pc(3);
+        7
     }
 
     fn inx(&mut self, disassemble: bool) -> u32 {
@@ -1043,6 +1061,7 @@ impl CPU6502 {
             self.assign_zero(self.idx_x == 0);
         }
         self.inc_pc(1);
+        2
     }
 
     fn iny(&mut self, disassemble: bool) -> u32 {
@@ -1054,6 +1073,7 @@ impl CPU6502 {
             self.assign_zero(self.idx_y == 0);
         }
         self.inc_pc(1);
+        2
     }
 
     /// Subtract with borrow
@@ -1077,7 +1097,7 @@ impl CPU6502 {
         self.accumulator = res;
     }
 
-    fn sbc_imm(&mut self, disassemble: bool) -> () {
+    fn sbc_imm(&mut self, disassemble: bool) -> u32 {
         let imm = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} SBC #{:#04x}", self.pc, imm);
@@ -1085,10 +1105,11 @@ impl CPU6502 {
             self.sbc(imm);
         }
         self.inc_pc(2);
+        2
 
     }
 
-    fn sbc_zero_page(&mut self, disassemble: bool) -> () {
+    fn sbc_zero_page(&mut self, disassemble: bool) -> u32 {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} SBC ${:#04x}", self.pc, addr);
@@ -1097,9 +1118,10 @@ impl CPU6502 {
             self.sbc(val);
         }
         self.inc_pc(2);
+        3
     }
 
-    fn sbc_zero_page_x(&mut self, disassemble: bool) -> () {
+    fn sbc_zero_page_x(&mut self, disassemble: bool) -> u32 {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} SBC ${}, X", self.pc, addr);
@@ -1108,9 +1130,10 @@ impl CPU6502 {
             self.sbc(val);
         }
         self.inc_pc(2);
+        4
     }
 
-    fn sbc_absolute(&mut self, disassemble: bool) -> () {
+    fn sbc_absolute(&mut self, disassemble: bool) -> u32 {
         let low = self.read_memory(self.pc + 1);
         let high = self.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
@@ -1121,9 +1144,10 @@ impl CPU6502 {
             self.sbc(val);
         }
         self.inc_pc(3);
+        4
     }
 
-    fn sbc_absolute_x(&mut self, disassemble: bool) -> () {
+    fn sbc_absolute_x(&mut self, disassemble: bool) -> u32 {
         let low = self.read_memory(self.pc + 1);
         let high = self.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
@@ -1134,9 +1158,10 @@ impl CPU6502 {
             self.sbc(val);
         }
         self.inc_pc(3);
+        // TODO Determine page crossing
     }
 
-    fn sbc_absolute_y(&mut self, disassemble: bool) -> () {
+    fn sbc_absolute_y(&mut self, disassemble: bool) -> u32 {
         let low = self.read_memory(self.pc + 1);
         let high = self.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
@@ -1147,9 +1172,10 @@ impl CPU6502 {
             self.sbc(val);
         }
         self.inc_pc(3);
+        // TODO Determine page crossing
     }
 
-    fn sbc_indirect_x(&mut self, disassemble: bool) -> () {
+    fn sbc_indirect_x(&mut self, disassemble: bool) -> u32 {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} SBC (${}, X)", self.pc, addr);
@@ -1157,9 +1183,10 @@ impl CPU6502 {
             self.sbc(self.get_indexed_indirect_value(addr));
         }
         self.inc_pc(2);
+        6
     }
 
-    fn sbc_indirect_y(&mut self, disassemble: bool) -> () {
+    fn sbc_indirect_y(&mut self, disassemble: bool) -> u32 {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} SBC (${}), Y", self.pc, addr);
@@ -1167,6 +1194,7 @@ impl CPU6502 {
             self.sbc(self.get_indirect_indexed_value(addr));
         }
         self.inc_pc(2);
+        // TODO Determine page crossing
     }
 
     // LOGICAL
@@ -1181,7 +1209,7 @@ impl CPU6502 {
         self.assign_zero(self.accumulator == 0);
     }
 
-    fn and_imm(&mut self, disassemble: bool) -> () {
+    fn and_imm(&mut self, disassemble: bool) -> u32 {
         let imm = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} AND #{:#04x}", self.pc, imm);
@@ -1189,9 +1217,10 @@ impl CPU6502 {
             self.and(imm);
         }
         self.inc_pc(2);
+        2
     }
 
-    fn and_zero_page(&mut self, disassemble: bool) -> () {
+    fn and_zero_page(&mut self, disassemble: bool) -> u32 {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} AND ${:#04x}", self.pc, addr);
@@ -1200,9 +1229,10 @@ impl CPU6502 {
             self.and(val);
         }
         self.inc_pc(2);
+        3
     }
 
-    fn and_zero_page_x(&mut self, disassemble: bool) -> () {
+    fn and_zero_page_x(&mut self, disassemble: bool) -> u32 {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} AND ${}, X", self.pc, addr);
@@ -1211,9 +1241,10 @@ impl CPU6502 {
             self.and(val);
         }
         self.inc_pc(2);
+        4
     }
 
-    fn and_absolute(&mut self, disassemble: bool) -> () {
+    fn and_absolute(&mut self, disassemble: bool) -> u32 {
         let low = self.read_memory(self.pc + 1);
         let high = self.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
@@ -1224,9 +1255,10 @@ impl CPU6502 {
             self.and(val);
         }
         self.inc_pc(3);
+        4
     }
 
-    fn and_absolute_x(&mut self, disassemble: bool) -> () {
+    fn and_absolute_x(&mut self, disassemble: bool) -> u32 {
         let low = self.read_memory(self.pc + 1);
         let high = self.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
@@ -1237,9 +1269,10 @@ impl CPU6502 {
             self.and(val);
         }
         self.inc_pc(3);
+        // TODO Determine page crossing
     }
 
-    fn and_absolute_y(&mut self, disassemble: bool) -> () {
+    fn and_absolute_y(&mut self, disassemble: bool) -> u32 {
         let low = self.read_memory(self.pc + 1);
         let high = self.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
@@ -1250,9 +1283,10 @@ impl CPU6502 {
             self.and(val);
         }
         self.inc_pc(3);
+        // TODO Determine page crossing
     }
 
-    fn and_indirect_x(&mut self, disassemble: bool) -> () {
+    fn and_indirect_x(&mut self, disassemble: bool) -> u32 {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} AND (${}, X)", self.pc, addr);
@@ -1260,9 +1294,10 @@ impl CPU6502 {
             self.and(self.get_indexed_indirect_value(addr));
         }
         self.inc_pc(2);
+        6
     }
 
-    fn and_indirect_y(&mut self, disassemble: bool) -> () {
+    fn and_indirect_y(&mut self, disassemble: bool) -> u32 {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} AND (${}), Y", self.pc, addr);
@@ -1270,6 +1305,7 @@ impl CPU6502 {
             self.and(self.get_indirect_indexed_value(addr));
         }
         self.inc_pc(2);
+        5
     }
 
     /// Logical OR with accumulator
@@ -1289,6 +1325,7 @@ impl CPU6502 {
             self.ora(imm);
         }
         self.inc_pc(2);
+        2
     }
 
     fn ora_zero_page(&mut self, disassemble: bool) -> u32 {
@@ -1300,6 +1337,7 @@ impl CPU6502 {
             self.ora(val);
         }
         self.inc_pc(2);
+        3
     }
 
     fn ora_zero_page_x(&mut self, disassemble: bool) -> u32 {
@@ -1311,6 +1349,7 @@ impl CPU6502 {
             self.ora(val);
         }
         self.inc_pc(2);
+        4
     }
 
     fn ora_absolute(&mut self, disassemble: bool) -> u32 {
@@ -1324,6 +1363,7 @@ impl CPU6502 {
             self.ora(val);
         }
         self.inc_pc(3);
+        4
     }
 
     fn ora_absolute_x(&mut self, disassemble: bool) -> u32 {
@@ -1337,6 +1377,7 @@ impl CPU6502 {
             self.ora(val);
         }
         self.inc_pc(3);
+        // TODO Determine page crossing
     }
 
     fn ora_absolute_y(&mut self, disassemble: bool) -> u32 {
@@ -1350,6 +1391,7 @@ impl CPU6502 {
             self.ora(val);
         }
         self.inc_pc(3);
+        // TODO Determine page crossing
     }
 
     fn ora_indirect_x(&mut self, disassemble: bool) -> u32 {
@@ -1360,6 +1402,7 @@ impl CPU6502 {
             self.ora(self.get_indexed_indirect_value(addr));
         }
         self.inc_pc(2);
+        6
     }
 
     fn ora_indirect_y(&mut self, disassemble: bool) -> u32 {
@@ -1370,6 +1413,7 @@ impl CPU6502 {
             self.ora(self.get_indirect_indexed_value(addr));
         }
         self.inc_pc(2);
+        5
     }
 
     /// Exclusive OR with accumulator
@@ -1389,6 +1433,7 @@ impl CPU6502 {
             self.eor(imm);
         }
         self.inc_pc(2);
+        2
     }
 
     fn eor_zero_page(&mut self, disassemble: bool) -> u32 {
@@ -1400,6 +1445,7 @@ impl CPU6502 {
             self.eor(val);
         }
         self.inc_pc(2);
+        3
     }
 
     fn eor_zero_page_x(&mut self, disassemble: bool) -> u32 {
@@ -1411,6 +1457,7 @@ impl CPU6502 {
             self.eor(val);
         }
         self.inc_pc(2);
+        4
     }
 
     fn eor_absolute(&mut self, disassemble: bool) -> u32 {
@@ -1424,6 +1471,7 @@ impl CPU6502 {
             self.eor(val);
         }
         self.inc_pc(3);
+        4
     }
 
     fn eor_absolute_x(&mut self, disassemble: bool) -> u32 {
@@ -1437,6 +1485,7 @@ impl CPU6502 {
             self.eor(val);
         }
         self.inc_pc(3);
+        // TODO Determine page crossing
     }
 
     fn eor_absolute_y(&mut self, disassemble: bool) -> u32 {
@@ -1450,6 +1499,7 @@ impl CPU6502 {
             self.eor(val);
         }
         self.inc_pc(3);
+        // TODO Determine page crossing
     }
 
     fn eor_indirect_x(&mut self, disassemble: bool) -> u32 {
@@ -1460,6 +1510,7 @@ impl CPU6502 {
             self.eor(self.get_indexed_indirect_value(addr));
         }
         self.inc_pc(2);
+        6
     }
 
     fn eor_indirect_y(&mut self, disassemble: bool) -> u32 {
@@ -1470,6 +1521,7 @@ impl CPU6502 {
             self.eor(self.get_indirect_indexed_value(addr));
         }
         self.inc_pc(2);
+        // TODO Determine page crossing
     }
 
 
@@ -1538,6 +1590,7 @@ impl CPU6502 {
             self.cmp(imm);
         }
         self.inc_pc(2);
+        2
     }
 
     fn cmp_zero_page(&mut self, disassemble: bool) -> u32 {
@@ -1549,6 +1602,7 @@ impl CPU6502 {
             self.cmp(val);
         }
         self.inc_pc(2);
+        3
     }
 
     fn cmp_zero_page_x(&mut self, disassemble: bool) -> u32 {
@@ -1560,6 +1614,7 @@ impl CPU6502 {
             self.cmp(val);
         }
         self.inc_pc(2);
+        4
     }
 
     fn cmp_absolute(&mut self, disassemble: bool) -> u32 {
@@ -1573,6 +1628,7 @@ impl CPU6502 {
             self.cmp(val);
         }
         self.inc_pc(3);
+        4
     }
 
     fn cmp_absolute_x(&mut self, disassemble: bool) -> u32 {
@@ -1586,6 +1642,7 @@ impl CPU6502 {
             self.cmp(val);
         }
         self.inc_pc(3);
+        // TODO Determine page crossing
     }
 
     fn cmp_absolute_y(&mut self, disassemble: bool) -> u32 {
@@ -1599,6 +1656,7 @@ impl CPU6502 {
             self.cmp(val);
         }
         self.inc_pc(3);
+        // TODO Determine page crossing
     }
 
     fn cmp_indirect_x(&mut self, disassemble: bool) -> u32 {
@@ -1609,6 +1667,7 @@ impl CPU6502 {
             self.cmp(self.get_indexed_indirect_value(addr));
         }
         self.inc_pc(2);
+        6
     }
 
     fn cmp_indirect_y(&mut self, disassemble: bool) -> u32 {
@@ -1619,6 +1678,7 @@ impl CPU6502 {
             self.cmp(self.get_indirect_indexed_value(addr));
         }
         self.inc_pc(2);
+        // TODO Determine page crossing
     }
 
     /// Compare memory with index X
@@ -1639,6 +1699,7 @@ impl CPU6502 {
             self.cpx(imm);
         }
         self.inc_pc(2);
+        2
     }
 
     fn cpx_zero_page(&mut self, disassemble: bool) -> u32 {
@@ -1650,6 +1711,7 @@ impl CPU6502 {
             self.cpx(val);
         }
         self.inc_pc(2);
+        3
     }
 
     fn cpx_absolute(&mut self, disassemble: bool) -> u32 {
@@ -1663,6 +1725,7 @@ impl CPU6502 {
             self.cpx(val);
         }
         self.inc_pc(3);
+        4
     }
 
     /// Compare memory with index Y
@@ -1683,6 +1746,7 @@ impl CPU6502 {
             self.cpy(imm);
         }
         self.inc_pc(2);
+        2
     }
 
     fn cpy_zero_page(&mut self, disassemble: bool) -> u32 {
@@ -1694,6 +1758,7 @@ impl CPU6502 {
             self.cpy(val);
         }
         self.inc_pc(2);
+        3
     }
 
     fn cpy_absolute(&mut self, disassemble: bool) -> u32 {
@@ -1707,6 +1772,7 @@ impl CPU6502 {
             self.cpy(val);
         }
         self.inc_pc(3);
+        4
     }
 
     // Stack Ops
@@ -1736,6 +1802,7 @@ impl CPU6502 {
             self.push(self.accumulator);
         }
         self.inc_pc(1);
+        3
     }
 
     fn php(&mut self, disassemble: bool) -> u32 {
@@ -1745,6 +1812,7 @@ impl CPU6502 {
             self.push(self.psr);
         }
         self.inc_pc(1);
+        3
     }
 
     fn pla(&mut self, disassemble: bool) -> u32 {
@@ -1754,6 +1822,7 @@ impl CPU6502 {
             self.accumulator = self.pull();
         }
         self.inc_pc(1);
+        4
     }
 
     fn plp(&mut self, disassemble: bool) -> u32 {
@@ -1763,6 +1832,7 @@ impl CPU6502 {
             self.psr = self.pull();
         }
         self.inc_pc(1);
+        4
     }
 
     // Shifts
@@ -1775,6 +1845,7 @@ impl CPU6502 {
             self.accumulator = self.accumulator << 1;
         }
         self.inc_pc(1);
+        2
     }
 
     fn asl_zero_page(&mut self, disassemble: bool) -> u32 {
@@ -1787,6 +1858,7 @@ impl CPU6502 {
             self.write_memory(effective, self.read_memory(effective) << 1);
         }
         self.inc_pc(2);
+        5
     }
 
     fn asl_zero_page_x(&mut self, disassemble: bool) -> u32 {
@@ -1799,6 +1871,7 @@ impl CPU6502 {
             self.write_memory(effective, self.read_memory(effective) << 1);
         }
         self.inc_pc(2);
+        6
     }
 
     fn asl_absolute(&mut self, disassemble: bool) -> u32 {
@@ -1812,6 +1885,7 @@ impl CPU6502 {
             self.write_memory(addr, self.read_memory(addr) << 1);
         }
         self.inc_pc(3);
+        6
     }
 
     fn asl_absolute_x(&mut self, disassemble: bool) -> u32 {
@@ -1826,6 +1900,7 @@ impl CPU6502 {
             self.write_memory(effective, self.read_memory(effective) << 1);
         }
         self.inc_pc(3);
+        7
     }
 
     fn lsr_a(&mut self, disassemble: bool) -> u32 {
@@ -1836,6 +1911,7 @@ impl CPU6502 {
             self.accumulator = self.accumulator >> 1;
         }
         self.inc_pc(1);
+        2
     }
 
     fn lsr_zero_page(&mut self, disassemble: bool) -> u32 {
@@ -1848,6 +1924,7 @@ impl CPU6502 {
             self.write_memory(effective, self.read_memory(effective) >> 1);
         }
         self.inc_pc(2);
+        5
     }
 
     fn lsr_zero_page_x(&mut self, disassemble: bool) -> u32 {
@@ -1860,6 +1937,7 @@ impl CPU6502 {
             self.write_memory(effective, self.read_memory(effective) >> 1);
         }
         self.inc_pc(2);
+        6
     }
 
     fn lsr_absolute(&mut self, disassemble: bool) -> u32 {
@@ -1873,6 +1951,7 @@ impl CPU6502 {
             self.write_memory(addr, self.read_memory(addr) >> 1);
         }
         self.inc_pc(3);
+        6
     }
 
     fn lsr_absolute_x(&mut self, disassemble: bool) -> u32 {
@@ -1887,6 +1966,7 @@ impl CPU6502 {
             self.write_memory(effective, self.read_memory(effective) >> 1);
         }
         self.inc_pc(3);
+        7
     }
 
     fn rol_a(&mut self, disassemble: bool) -> u32 {
@@ -1903,6 +1983,7 @@ impl CPU6502 {
             }
         }
         self.inc_pc(1);
+        2
     }
 
     fn rol_zero_page(&mut self, disassemble: bool) -> u32 {
@@ -1922,6 +2003,7 @@ impl CPU6502 {
             }
         }
         self.inc_pc(2);
+        5
     }
 
     fn rol_zero_page_x(&mut self, disassemble: bool) -> u32 {
@@ -1941,6 +2023,7 @@ impl CPU6502 {
             }
         }
         self.inc_pc(2);
+        6
     }
 
     fn rol_absolute(&mut self, disassemble: bool) -> u32 {
@@ -1961,6 +2044,7 @@ impl CPU6502 {
             }
         }
         self.inc_pc(3);
+        6
     }
 
     fn rol_absolute_x(&mut self, disassemble: bool) -> u32 {
@@ -1982,6 +2066,7 @@ impl CPU6502 {
             }
         }
         self.inc_pc(3);
+        7
     }
 
     fn ror_a(&mut self, disassemble: bool) -> u32 {
@@ -1998,6 +2083,7 @@ impl CPU6502 {
             }
         }
         self.inc_pc(1);
+        2
     }
 
     fn ror_zero_page(&mut self, disassemble: bool) -> u32 {
@@ -2016,6 +2102,7 @@ impl CPU6502 {
             }
         }
         self.inc_pc(2);
+        5
     }
 
     fn ror_zero_page_x(&mut self, disassemble: bool) -> u32 {
@@ -2035,6 +2122,7 @@ impl CPU6502 {
             }
         }
         self.inc_pc(2);
+        6
     }
 
     fn ror_absolute(&mut self, disassemble: bool) -> u32 {
@@ -2056,6 +2144,7 @@ impl CPU6502 {
             }
         }
         self.inc_pc(3);
+        6
     }
 
     fn ror_absolute_x(&mut self, disassemble: bool) -> u32 {
@@ -2077,6 +2166,7 @@ impl CPU6502 {
             }
         }
         self.inc_pc(3);
+        7
     }
 
     // Branches/Jumps
@@ -2093,6 +2183,7 @@ impl CPU6502 {
             self.branch(addr);
         }
         self.inc_pc(2);
+        // TODO A function to calculate if we cross a page boundary
     }
 
     fn bcs(&mut self, disassemble: bool) -> u32 {
@@ -2103,6 +2194,7 @@ impl CPU6502 {
             self.branch(addr);
         }
         self.inc_pc(2); 
+        // TODO A function to calculate if we cross a page boundary
     }
 
     fn beq(&mut self, disassemble: bool) -> u32 {
@@ -2113,6 +2205,7 @@ impl CPU6502 {
             self.branch(addr);
         }
         self.inc_pc(2);
+        // TODO A function to calculate if we cross a page boundary
     }
 
     fn bmi(&mut self, disassemble: bool) -> u32 {
@@ -2123,6 +2216,7 @@ impl CPU6502 {
             self.branch(addr);
         }
         self.inc_pc(2);
+        // TODO A function to calculate if we cross a page boundary
     }
 
     fn bne(&mut self, disassemble: bool) -> u32 {
@@ -2133,6 +2227,7 @@ impl CPU6502 {
             self.branch(addr);
         }
         self.inc_pc(2); 
+        // TODO A function to calculate if we cross a page boundary
     }
 
     fn bpl(&mut self, disassemble: bool) -> u32 {
@@ -2143,6 +2238,7 @@ impl CPU6502 {
             self.branch(addr);
         }
         self.inc_pc(2);
+        // TODO A function to calculate if we cross a page boundary
     }
 
     fn bvc(&mut self, disassemble: bool) -> u32 {
@@ -2154,6 +2250,7 @@ impl CPU6502 {
             self.branch(addr);
         }
         self.inc_pc(2);
+        // TODO A function to calculate if we cross a page boundary
     }
 
     fn bvs(&mut self, disassemble: bool) -> u32 {
@@ -2164,6 +2261,7 @@ impl CPU6502 {
             self.branch(addr);
         }
         self.inc_pc(2);
+        // TODO A function to calculate if we cross a page boundary
     }
 
     fn jmp(&mut self, addr: u16) {
@@ -2180,6 +2278,7 @@ impl CPU6502 {
         } else {
             self.jmp(addr);
         }
+        3
     }
 
     fn jmp_indirect(&mut self, disassemble: bool) -> u32 {
@@ -2195,6 +2294,7 @@ impl CPU6502 {
             let addr = double_byte_from_two_single_bytes(addr_low, addr_high);
             self.jmp(addr);
         }
+        5
     }
 
     fn jsr(&mut self, disassemble: bool) -> u32 {
@@ -2210,6 +2310,7 @@ impl CPU6502 {
             self.push(self.pch());
             self.jmp(addr);
         }
+        6
     }
 
     fn rti(&mut self, disassemble: bool) -> u32 {
@@ -2222,6 +2323,7 @@ impl CPU6502 {
             let high = self.pull();
             self.pc = double_byte_from_two_single_bytes(low, high);
         }
+        6
     }
 
     fn rts(&mut self, disassemble: bool) -> u32 {
@@ -2233,6 +2335,7 @@ impl CPU6502 {
             self.pc = double_byte_from_two_single_bytes(low, high);
         }
         self.inc_pc(1);
+        6
     }
 
     // Load/Store
@@ -2293,6 +2396,7 @@ impl CPU6502 {
             self.lda(imm);
         }
         self.inc_pc(2);
+        2
     }
 
     fn lda_zero_page(&mut self, disassemble: bool) -> u32 {
@@ -2304,6 +2408,7 @@ impl CPU6502 {
             self.lda(value);
         }
         self.inc_pc(2);
+        3
     }
 
     fn lda_zero_page_x(&mut self, disassemble: bool) -> u32 {
@@ -2315,6 +2420,7 @@ impl CPU6502 {
             self.lda(value);
         }
         self.inc_pc(2);
+        4
     }
 
     fn lda_absolute(&mut self, disassemble: bool) -> u32 {
@@ -2327,6 +2433,7 @@ impl CPU6502 {
             self.lda(self.read_memory(addr));
         }
         self.inc_pc(3);
+        4
     }
 
     fn lda_absolute_x(&mut self, disassemble: bool) -> u32 {
@@ -2339,6 +2446,7 @@ impl CPU6502 {
             self.lda(self.read_memory(addr + self.idx_x as u16));
         }
         self.inc_pc(3);
+        // TODO Determine page crossing
     }
 
     fn lda_absolute_y(&mut self, disassemble: bool) -> u32 {
@@ -2351,6 +2459,7 @@ impl CPU6502 {
             self.lda(self.read_memory(addr + self.idx_y as u16));
         }
         self.inc_pc(3);
+        // TODO Determine page crossing
     }
 
     fn lda_indirect_x(&mut self, disassemble: bool) -> u32 {
@@ -2361,6 +2470,7 @@ impl CPU6502 {
             self.lda(self.get_indexed_indirect_value(addr));
         }
         self.inc_pc(2);
+        6
     }
 
     fn lda_indirect_y(&mut self, disassemble: bool) -> u32 {
@@ -2371,6 +2481,7 @@ impl CPU6502 {
             self.lda(self.get_indirect_indexed_value(addr));
         }
         self.inc_pc(2);
+        // TODO Determine page crossing
     }
 
     fn ldx_imm(&mut self, disassemble: bool) -> u32 {
@@ -2381,6 +2492,7 @@ impl CPU6502 {
             self.ldx(imm);
         }
         self.inc_pc(2);
+        2
     }
 
     fn ldx_zero_page(&mut self, disassemble: bool) -> u32 {
@@ -2392,6 +2504,7 @@ impl CPU6502 {
             self.ldx(value);
         }
         self.inc_pc(2);
+        3
     }
 
     fn ldx_zero_page_y(&mut self, disassemble: bool) -> u32 {
@@ -2403,6 +2516,7 @@ impl CPU6502 {
             self.ldx(value);
         }
         self.inc_pc(2);
+        4
     }
 
     fn ldx_absolute(&mut self, disassemble: bool) -> u32 {
@@ -2415,6 +2529,7 @@ impl CPU6502 {
             self.ldx(self.read_memory(addr));
         }
         self.inc_pc(3);
+        4
     }
 
     fn ldx_absolute_y(&mut self, disassemble: bool) -> u32 {
@@ -2427,6 +2542,7 @@ impl CPU6502 {
             self.ldx(self.read_memory(addr + self.idx_y as u16));
         }
         self.inc_pc(3);
+        // TODO Determine page crossing
     }
 
     fn ldy_imm(&mut self, disassemble: bool) -> u32 {
@@ -2437,6 +2553,7 @@ impl CPU6502 {
             self.ldy(imm);
         }
         self.inc_pc(2);
+        2
     }
 
     fn ldy_zero_page(&mut self, disassemble: bool) -> u32 {
@@ -2448,6 +2565,7 @@ impl CPU6502 {
             self.ldy(value);
         }
         self.inc_pc(2);
+        3
     }
 
     fn ldy_zero_page_x(&mut self, disassemble: bool) -> u32 {
@@ -2459,6 +2577,7 @@ impl CPU6502 {
             self.ldy(value);
         }
         self.inc_pc(2);
+        4
     }
 
     fn ldy_absolute(&mut self, disassemble: bool) -> u32 {
@@ -2471,6 +2590,7 @@ impl CPU6502 {
             self.ldy(self.read_memory(addr));
         }
         self.inc_pc(3);
+        4
     }
 
     fn ldy_absolute_x(&mut self, disassemble: bool) -> u32 {
@@ -2483,6 +2603,7 @@ impl CPU6502 {
             self.ldy(self.read_memory(addr + self.idx_x as u16));
         }
         self.inc_pc(3);
+        // TODO Determine page crossing
     }
 
     fn sta_zero_page(&mut self, disassemble: bool) -> u32 {
@@ -2493,6 +2614,7 @@ impl CPU6502 {
             self.sta(addr as u16);
         }
         self.inc_pc(2);
+        3
     }
 
     fn sta_zero_page_x(&mut self, disassemble: bool) -> u32 {
@@ -2503,6 +2625,7 @@ impl CPU6502 {
             self.sta((addr + self.idx_x) as u16);
         }
         self.inc_pc(2);
+        4
     }
 
     fn sta_absolute(&mut self, disassemble: bool) -> u32 {
@@ -2515,6 +2638,7 @@ impl CPU6502 {
             self.sta(addr);
         }
         self.inc_pc(3);
+        4
     }
 
     fn sta_absolute_x(&mut self, disassemble: bool) -> u32 {
@@ -2527,6 +2651,7 @@ impl CPU6502 {
             self.sta(addr + self.idx_x as u16);
         }
         self.inc_pc(3);
+        5
     }
 
     fn sta_absolute_y(&mut self, disassemble: bool) -> u32 {
@@ -2539,6 +2664,7 @@ impl CPU6502 {
             self.sta(addr + self.idx_y as u16);
         }
         self.inc_pc(3);
+        5
     }
 
     fn sta_indirect_x(&mut self, disassemble: bool) -> u32 {
@@ -2549,6 +2675,7 @@ impl CPU6502 {
             self.sta(self.get_indexed_indirect_addr(addr));
         }
         self.inc_pc(2);
+        6
     }
 
     fn sta_indirect_y(&mut self, disassemble: bool) -> u32 {
@@ -2559,6 +2686,7 @@ impl CPU6502 {
             self.sta(self.get_indirect_indexed_addr(addr));
         }
         self.inc_pc(2);
+        6
     }
 
     fn stx_zero_page(&mut self, disassemble: bool) -> u32 {
@@ -2569,6 +2697,7 @@ impl CPU6502 {
             self.stx(addr as u16);
         }
         self.inc_pc(2);
+        3
     }
 
     fn stx_zero_page_y(&mut self, disassemble: bool) -> u32 {
@@ -2579,6 +2708,7 @@ impl CPU6502 {
             self.stx((addr + self.idx_y) as u16);
         }
         self.inc_pc(2);
+        4
     }
 
     fn stx_absolute(&mut self, disassemble: bool) -> u32 {
@@ -2591,6 +2721,7 @@ impl CPU6502 {
             self.stx(addr);
         }
         self.inc_pc(3);
+        4
     }
 
     fn sty_zero_page(&mut self, disassemble: bool) -> u32 {
@@ -2601,6 +2732,7 @@ impl CPU6502 {
             self.sty(addr as u16);
         }
         self.inc_pc(2);
+        3
     }
 
     fn sty_zero_page_x(&mut self, disassemble: bool) -> u32 {
@@ -2611,6 +2743,7 @@ impl CPU6502 {
             self.sty((addr + self.idx_x) as u16);
         }
         self.inc_pc(2);
+        4
     }
 
     fn sty_absolute(&mut self, disassemble: bool) -> u32 {
@@ -2623,6 +2756,7 @@ impl CPU6502 {
             self.sty(addr);
         }
         self.inc_pc(3);
+        4
     }
 
     fn tax(&mut self, disassemble: bool) -> u32 {
@@ -2634,6 +2768,7 @@ impl CPU6502 {
             self.assign_zero(self.idx_x == 0);
         }
         self.inc_pc(1);
+        2
     }
 
     fn tay(&mut self, disassemble: bool) -> u32 {
@@ -2645,6 +2780,7 @@ impl CPU6502 {
             self.assign_zero(self.idx_y == 0);
         }
         self.inc_pc(1);
+        2
     }
 
     fn tya(&mut self, disassemble: bool) -> u32 {
@@ -2656,6 +2792,7 @@ impl CPU6502 {
             self.assign_zero(self.accumulator == 0);
         }
         self.inc_pc(1);
+        2
     }
 
     fn tsx(&mut self, disassemble: bool) -> u32 {
@@ -2667,6 +2804,7 @@ impl CPU6502 {
             self.assign_zero(self.idx_x == 0);
         }
         self.inc_pc(1);
+        2
     }
 
     fn txa(&mut self, disassemble: bool) -> u32 {
@@ -2678,6 +2816,7 @@ impl CPU6502 {
             self.assign_zero(self.accumulator == 0);
         }
         self.inc_pc(1);
+        2
     }
 
     fn txs(&mut self, disassemble: bool) -> u32 {
@@ -2687,6 +2826,7 @@ impl CPU6502 {
             self.sp = self.idx_x;
         }
         self.inc_pc(1);
+        2
     }
 
 }
