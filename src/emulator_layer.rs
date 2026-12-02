@@ -553,7 +553,7 @@ impl CPU6502 {
 
     pub fn run_instruction(&mut self, with_disassembly: bool) {
         let instr_byte = self.memory[self.pc as usize];
-        (self.instructions[instr_byte as usize].op_func)(self, with_disassembly);
+        (self.instructions[instr_byte as usize])(self, with_disassembly);
     }
 
     /// Making a function for this allows us to control access to memory (to implement things like actual read-only memory sections)
@@ -1163,28 +1163,30 @@ impl CPU6502 {
         let low = self.read_memory(self.pc + 1);
         let high = self.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
+        let indexed = addr + self.idx_x as u16;
         if disassemble {
             println!("{:#06x} SBC ${}, X", self.pc, addr);
         } else {
-            let val = self.read_memory(addr + self.idx_x as u16);
+            let val = self.read_memory(indexed);
             self.sbc(val);
         }
         self.inc_pc(3);
-        // TODO Determine page crossing
+        if ((indexed & 0xFF00) >> 8) as u8 == high { 4 } else { 5 }
     }
 
     fn sbc_absolute_y(&mut self, disassemble: bool) -> u32 {
         let low = self.read_memory(self.pc + 1);
         let high = self.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
+        let indexed = addr + self.idx_y as u16;
         if disassemble {
             println!("{:#06x} SBC ${}, Y", self.pc, addr);
         } else {
-            let val = self.read_memory(addr + self.idx_y as u16);
+            let val = self.read_memory(indexed);
             self.sbc(val);
         }
         self.inc_pc(3);
-        // TODO Determine page crossing
+        if ((indexed & 0xFF00) >> 8) as u8 == high { 4 } else { 5 }
     }
 
     fn sbc_indirect_x(&mut self, disassemble: bool) -> u32 {
@@ -1277,28 +1279,30 @@ impl CPU6502 {
         let low = self.read_memory(self.pc + 1);
         let high = self.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
+        let indexed = addr + self.idx_x as u16;
         if disassemble {
             println!("{:#06x} AND ${}, X", self.pc, addr);
         } else {
-            let val = self.read_memory(addr + self.idx_x as u16);
+            let val = self.read_memory(indexed);
             self.and(val);
         }
         self.inc_pc(3);
-        // TODO Determine page crossing
+        if ((indexed & 0xFF00) >> 8) as u8 == high { 4 } else { 5 }
     }
 
     fn and_absolute_y(&mut self, disassemble: bool) -> u32 {
         let low = self.read_memory(self.pc + 1);
         let high = self.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
+        let indexed = addr + self.idx_y as u16;
         if disassemble {
             println!("{:#06x} AND ${}, Y", self.pc, addr);
         } else {
-            let val = self.read_memory(addr + self.idx_y as u16);
+            let val = self.read_memory(indexed);
             self.and(val);
         }
         self.inc_pc(3);
-        // TODO Determine page crossing
+        if ((indexed & 0xFF00) >> 8) as u8 == high { 4 } else { 5 }
     }
 
     fn and_indirect_x(&mut self, disassemble: bool) -> u32 {
@@ -1386,28 +1390,30 @@ impl CPU6502 {
         let low = self.read_memory(self.pc + 1);
         let high = self.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
+        let indexed = addr + self.idx_x as u16;
         if disassemble {
             println!("{:#06x} ORA ${}, X", self.pc, addr);
         } else {
-            let val = self.read_memory(addr + self.idx_x as u16);
+            let val = self.read_memory(indexed);
             self.ora(val);
         }
         self.inc_pc(3);
-        // TODO Determine page crossing
+        if ((indexed & 0xFF00) >> 8) as u8 == high { 4 } else { 5 }
     }
 
     fn ora_absolute_y(&mut self, disassemble: bool) -> u32 {
         let low = self.read_memory(self.pc + 1);
         let high = self.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
+        let indexed = addr + self.idx_y as u16;
         if disassemble {
             println!("{:#06x} ORA ${}, Y", self.pc, addr);
         } else {
-            let val = self.read_memory(addr + self.idx_y as u16);
+            let val = self.read_memory(indexed);
             self.ora(val);
         }
         self.inc_pc(3);
-        // TODO Determine page crossing
+        if ((indexed & 0xFF00) >> 8) as u8 == high { 4 } else { 5 }
     }
 
     fn ora_indirect_x(&mut self, disassemble: bool) -> u32 {
@@ -1495,28 +1501,30 @@ impl CPU6502 {
         let low = self.read_memory(self.pc + 1);
         let high = self.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
+        let indexed = addr + self.idx_x as u16;
         if disassemble {
             println!("{:#06x} EOR ${}, X", self.pc, addr);
         } else {
-            let val = self.read_memory(addr + self.idx_x as u16);
+            let val = self.read_memory(indexed);
             self.eor(val);
         }
         self.inc_pc(3);
-        // TODO Determine page crossing
+        if ((indexed & 0xFF00) >> 8) as u8 == high { 4 } else { 5 }
     }
 
     fn eor_absolute_y(&mut self, disassemble: bool) -> u32 {
         let low = self.read_memory(self.pc + 1);
         let high = self.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
+        let indexed = addr + self.idx_y as u16;
         if disassemble {
             println!("{:#06x} EOR ${}, Y", self.pc, addr);
         } else {
-            let val = self.read_memory(addr + self.idx_y as u16);
+            let val = self.read_memory(indexed);
             self.eor(val);
         }
         self.inc_pc(3);
-        // TODO Determine page crossing
+        if ((indexed & 0xFF00) >> 8) as u8 == high { 4 } else { 5 }
     }
 
     fn eor_indirect_x(&mut self, disassemble: bool) -> u32 {
@@ -1655,28 +1663,30 @@ impl CPU6502 {
         let low = self.read_memory(self.pc + 1);
         let high = self.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
+        let indexed = addr + self.idx_x as u16;
         if disassemble {
             println!("{:#06x} CMP ${}, X", self.pc, addr);
         } else {
-            let val = self.read_memory(addr + self.idx_x as u16);
+            let val = self.read_memory(indexed);
             self.cmp(val);
         }
         self.inc_pc(3);
-        // TODO Determine page crossing
+        if ((indexed & 0xFF00) >> 8) as u8 == high { 4 } else { 5 }
     }
 
     fn cmp_absolute_y(&mut self, disassemble: bool) -> u32 {
         let low = self.read_memory(self.pc + 1);
         let high = self.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
+        let indexed = addr + self.idx_y as u16;
         if disassemble {
             println!("{:#06x} CMP ${}, Y", self.pc, addr);
         } else {
-            let val = self.read_memory(addr + self.idx_y as u16);
+            let val = self.read_memory(indexed);
             self.cmp(val);
         }
         self.inc_pc(3);
-        // TODO Determine page crossing
+        if ((indexed & 0xFF00) >> 8) as u8 == high { 4 } else { 5 }
     }
 
     fn cmp_indirect_x(&mut self, disassemble: bool) -> u32 {
@@ -2477,26 +2487,28 @@ impl CPU6502 {
         let low = self.read_memory(self.pc + 1);
         let high = self.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
+        let indexed = addr + self.idx_x as u16;
         if disassemble {
             println!("{:#06x} LDA ${}, X", self.pc, addr);
         } else {
-            self.lda(self.read_memory(addr + self.idx_x as u16));
+            self.lda(self.read_memory(indexed));
         }
         self.inc_pc(3);
-        // TODO Determine page crossing
+        if ((indexed & 0xFF00) >> 8) as u8 == high { 4 } else { 5 }
     }
 
     fn lda_absolute_y(&mut self, disassemble: bool) -> u32 {
         let low = self.read_memory(self.pc + 1);
         let high = self.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
+        let indexed = addr + self.idx_y as u16;
         if disassemble {
             println!("{:#06x} LDA ${}, X", self.pc, addr);
         } else {
-            self.lda(self.read_memory(addr + self.idx_y as u16));
+            self.lda(self.read_memory(indexed));
         }
         self.inc_pc(3);
-        // TODO Determine page crossing
+        if ((indexed & 0xFF00) >> 8) as u8 == high { 4 } else { 5 }
     }
 
     fn lda_indirect_x(&mut self, disassemble: bool) -> u32 {
@@ -2576,13 +2588,14 @@ impl CPU6502 {
         let low = self.read_memory(self.pc + 1);
         let high = self.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
+        let indexed = addr + self.idx_y as u16;
         if disassemble {
             println!("{:#06x} LDX ${}, Y", self.pc, addr);
         } else {
-            self.ldx(self.read_memory(addr + self.idx_y as u16));
+            self.ldx(self.read_memory(indexed));
         }
         self.inc_pc(3);
-        // TODO Determine page crossing
+        if ((indexed & 0xFF00) >> 8) as u8 == high { 4 } else { 5 }
     }
 
     fn ldy_imm(&mut self, disassemble: bool) -> u32 {
@@ -2637,13 +2650,14 @@ impl CPU6502 {
         let low = self.read_memory(self.pc + 1);
         let high = self.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
+        let indexed = addr + self.idx_x as u16;
         if disassemble {
             println!("{:#06x} LDY ${}, X", self.pc, addr);
         } else {
-            self.ldy(self.read_memory(addr + self.idx_x as u16));
+            self.ldy(self.read_memory(indexed));
         }
         self.inc_pc(3);
-        // TODO Determine page crossing
+        if ((indexed & 0xFF00) >> 8) as u8 == high { 4 } else { 5 }
     }
 
     fn sta_zero_page(&mut self, disassemble: bool) -> u32 {
@@ -2723,7 +2737,8 @@ impl CPU6502 {
         if disassemble {
             println!("{:#06x} STA (${}), Y", self.pc, addr);
         } else {
-            self.sta(self.get_indirect_indexed_addr(addr));
+            let (effective, _cross) = self.get_indirect_indexed_addr(addr);
+            self.sta(effective);
         }
         self.inc_pc(2);
         6
