@@ -558,7 +558,6 @@ impl CPU6502 {
 
     /// Making a function for this allows us to control access to memory (to implement things like actual read-only memory sections)
     pub fn write_memory(&mut self, addr: u16, value: u8) {
-        // TODO Will need to investigate which areas (if any) are actually read-only. For now, just pass it through.
         self.memory[addr as usize] = value;
     }
 
@@ -629,18 +628,6 @@ impl CPU6502 {
 
     fn zero_flag(&self) -> bool {
         self.psr & 0b00000010 > 0
-    }
-
-    fn interrupt_disable_flag(&self) -> bool {
-        self.psr & 0b00000100 > 0
-    }
-
-    fn decimal_flag(&self) -> bool {
-        self.psr & 0b00001000 > 0
-    }
-
-    fn break_flag(&self) -> bool {
-        self.psr & 0b00010000 > 0
     }
 
     fn overflow_flag(&self) -> bool {

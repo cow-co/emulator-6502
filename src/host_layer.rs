@@ -1,7 +1,7 @@
 use crate::machine_layer::MachineMissileCommand;
 
-pub fn run(rom_file: &str) {
+pub fn run(rom_file: &str, disassembly_mode: bool) {
     let mut machine = MachineMissileCommand::new();
     machine.load_rom(rom_file, 0);
-    machine.run_machine(true);
+    machine.run_machine(disassembly_mode);
 }
