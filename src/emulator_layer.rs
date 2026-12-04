@@ -3027,22 +3027,22 @@ mod tests {
 
     #[test]
     fn high_byte_address_from_single_bytes() {
-        let low: u8 = 0;// 256, 512, 2048 = 
-        let high: u8 = 11;  // 0b0000101100000000
+        let low: u8 = 0;
+        let high: u8 = 11;
         assert_eq!(double_byte_from_two_single_bytes(low, high), 2816);
     }
 
     #[test]
     fn address_from_single_bytes_both_bytes_set() {
-        let low: u8 = 11;// 256, 512, 2048 = 
-        let high: u8 = 11;  // 0b0000101100000000
+        let low: u8 = 11;
+        let high: u8 = 11;
         assert_eq!(double_byte_from_two_single_bytes(low, high), 2827);
     }
 
     #[test]
     fn address_from_single_bytes_max_value() {
-        let low: u8 = 255;// 256, 512, 2048 = 
-        let high: u8 = 255;  // 0b0000101100000000
+        let low: u8 = 255;
+        let high: u8 = 255;
         assert_eq!(double_byte_from_two_single_bytes(low, high), 65535);
     }
 }
