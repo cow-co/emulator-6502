@@ -575,8 +575,10 @@ impl CPU6502 {
         self.memory[addr as usize]
     }
 
-    pub fn execution_complete(&self, program_end_addr: u16) -> bool {
-        self.execution_complete || self.pc > program_end_addr
+    pub fn execution_complete(&self, program_end_addr: usize) -> bool {
+        self.execution_complete 
+        || self.pc as usize > program_end_addr 
+        || self.pc as usize >= self.memory.len()
     }
 
     /// For use with the X register
@@ -2388,7 +2390,7 @@ impl CPU6502 {
         let high = self.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
-            println!("{:#06x} JMP ${:#04x}", self.pc, addr);
+            println!("{:#06x} JMP ${:#04x}", self.pc, addr);    // FIXME Looks like it's reading the wrong addr!
             self.inc_pc(3);
         } 
         if execute {
@@ -3001,6 +3003,46 @@ impl CPU6502 {
 /// Note the order of the low and high bytes.
 fn double_byte_from_two_single_bytes(low_byte: u8, high_byte: u8) -> u16 {
     let mut result = low_byte as u16;
-    result = result & (high_byte as u16) << 8;
+    result = result | (high_byte as u16) << 8;
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zero_address_from_single_bytes() {
+        let low: u8 = 0;
+        let high: u8 = 0;
+        assert_eq!(double_byte_from_two_single_bytes(low, high), 0);
+    }
+
+    #[test]
+    fn low_byte_address_from_single_bytes() {
+        let low: u8 = 11;
+        let high: u8 = 0;
+        assert_eq!(double_byte_from_two_single_bytes(low, high), 11);
+    }
+
+    #[test]
+    fn high_byte_address_from_single_bytes() {
+        let low: u8 = 0;// 256, 512, 2048 = 
+        let high: u8 = 11;  // 0b0000101100000000
+        assert_eq!(double_byte_from_two_single_bytes(low, high), 2816);
+    }
+
+    #[test]
+    fn address_from_single_bytes_both_bytes_set() {
+        let low: u8 = 11;// 256, 512, 2048 = 
+        let high: u8 = 11;  // 0b0000101100000000
+        assert_eq!(double_byte_from_two_single_bytes(low, high), 2827);
+    }
+
+    #[test]
+    fn address_from_single_bytes_max_value() {
+        let low: u8 = 255;// 256, 512, 2048 = 
+        let high: u8 = 255;  // 0b0000101100000000
+        assert_eq!(double_byte_from_two_single_bytes(low, high), 65535);
+    }
 }

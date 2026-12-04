@@ -23,9 +23,11 @@ impl MachineMissileCommand {
         println!("{:#06x} bytes of ROM loaded, starting at address {:#06x}...", bytes.len(), start_addr);
     }
 
-    pub fn run_machine(&mut self, execute_mode: bool, include_disassembly: bool) {
-        println!("Running processor until address {:#06x}...", self.rom_end_addr);
-        while !self.processor.execution_complete(self.rom_end_addr as u16) {
+    pub fn run_machine(&mut self, init_pc: u16, execute_mode: bool, include_disassembly: bool) {
+        println!("File is {} bytes long", self.rom_end_addr);
+        println!("Running processor from {:#06x} until address {:#06x}...", init_pc, self.rom_end_addr);
+        self.processor.set_execution_address(init_pc);
+        while !self.processor.execution_complete(self.rom_end_addr) {
             self.processor.run_instruction(execute_mode, include_disassembly);
         }
     }
