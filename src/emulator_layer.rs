@@ -1,3 +1,5 @@
+use std::ops::Add;
+
 pub struct CPU6502 {
     accumulator: u8,
     psr: u8,   // Processor status register (flags)
@@ -2300,7 +2302,8 @@ impl CPU6502 {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} BCS ${:#04x}", self.pc, addr);
-        } else if execute && self.carry_flag() {
+        } 
+        if execute && self.carry_flag() {
             self.branch(addr);
         }
         let old_pch = self.pch();
@@ -2312,7 +2315,8 @@ impl CPU6502 {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} BEQ ${:#04x}", self.pc, addr);
-        } else if execute && self.zero_flag() {
+        } 
+        if execute && self.zero_flag() {
             self.branch(addr);
         }
         let old_pch = self.pch();
@@ -2324,7 +2328,8 @@ impl CPU6502 {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} BMI ${:#04x}", self.pc, addr);
-        } else if execute && self.negative_flag() {
+        } 
+        if execute && self.negative_flag() {
             self.branch(addr);
         }
         let old_pch = self.pch();
@@ -2336,7 +2341,8 @@ impl CPU6502 {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} BNE ${:#04x}", self.pc, addr);
-        } else if execute && !self.zero_flag() {
+        } 
+        if execute && !self.zero_flag() {
             self.branch(addr);
         }
         let old_pch = self.pch();
@@ -2348,7 +2354,8 @@ impl CPU6502 {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} BPL ${:#04x}", self.pc, addr);
-        } else if execute && !self.negative_flag() {
+        } 
+        if execute && !self.negative_flag() {
             self.branch(addr);
         }
         let old_pch = self.pch();
@@ -2361,7 +2368,8 @@ impl CPU6502 {
         if disassemble {
             println!("{:#06x} BVC ${:#04x}", self.pc, addr);
             self.inc_pc(2);
-        } else if execute && !self.overflow_flag() {
+        } 
+        if execute && !self.overflow_flag() {
             self.branch(addr);
         }
         let old_pch = self.pch();
@@ -2373,7 +2381,8 @@ impl CPU6502 {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} BVS ${:#04x}", self.pc, addr);
-        } else if execute && self.overflow_flag() {
+        } 
+        if execute && self.overflow_flag() {
             self.branch(addr);
         }
         let old_pch = self.pch();
@@ -2382,6 +2391,10 @@ impl CPU6502 {
     }
 
     fn jmp(&mut self, addr: u16) {
+        if addr == self.pc {
+            self.execution_complete = true;
+            println!("Infinite loop caught!");
+        }
         self.pc = addr;
     }
 
@@ -2391,10 +2404,11 @@ impl CPU6502 {
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
             println!("{:#06x} JMP ${:#04x}", self.pc, addr);    // FIXME Looks like it's reading the wrong addr!
-            self.inc_pc(3);
         } 
         if execute {
             self.jmp(addr);
+        } else {
+            self.inc_pc(3);
         }
         3
     }
@@ -2405,13 +2419,14 @@ impl CPU6502 {
         let indirected = double_byte_from_two_single_bytes(low, high);
         if disassemble {
             println!("{:#06x} JMP (${})", self.pc, indirected);
-            self.inc_pc(3);
         } 
         if execute {
             let addr_low = self.read_memory(indirected);
             let addr_high = self.read_memory(indirected+1);
             let addr = double_byte_from_two_single_bytes(addr_low, addr_high);
             self.jmp(addr);
+        } else {
+            self.inc_pc(3);
         }
         5
     }
