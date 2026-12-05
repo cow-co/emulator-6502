@@ -1637,7 +1637,7 @@ impl CPU6502 {
     /// 
     /// Sets the necessary flags but does *not* increment PC
     fn cmp(&mut self, value: u8) {
-        let res = self.accumulator - value;
+        let res = self.accumulator.wrapping_sub(value);
         self.assign_zero(res == 0);
         self.assign_negative(res & 128 > 0);
         self.assign_carry(value <= self.accumulator);
@@ -1759,7 +1759,7 @@ impl CPU6502 {
     /// 
     /// Sets the necessary flags but does *not* increment PC
     fn cpx(&mut self, value: u8) {
-        let res = self.idx_x - value;
+        let res = self.idx_x.wrapping_sub(value);
         self.assign_zero(res == 0);
         self.assign_negative(res & 128 > 0);
         self.assign_carry(value <= self.idx_x);
@@ -1809,7 +1809,7 @@ impl CPU6502 {
     /// 
     /// Sets the necessary flags but does *not* increment PC
     fn cpy(&mut self, value: u8) {
-        let res = self.idx_y - value;
+        let res = self.idx_y.wrapping_sub(value);
         self.assign_zero(res == 0);
         self.assign_negative(res & 128 > 0);
         self.assign_carry(value <= self.idx_y);
@@ -1867,7 +1867,7 @@ impl CPU6502 {
     }
 
     fn pull(&mut self) -> u8 {
-        self.sp -= 1;
+        self.sp += 1;
         // This is a constant value added to the SP to get the actual stack address, 
         // see page 123 of the MCS6500 Family Programming manual
         let offset_addr: u16 = 0x0100;
@@ -2280,6 +2280,10 @@ impl CPU6502 {
         // Represents a negative number
         if relative_addr & 128 > 0 {
             let relative_pos = (!(relative_addr - 1)) as u16;
+            if relative_pos == 2 {
+                println!("Infinite loop (branch to self) caught!");
+                self.execution_complete = true;
+            }
             self.pc -= relative_pos;
         } else {
             self.pc += relative_addr as u16;
@@ -2368,7 +2372,6 @@ impl CPU6502 {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} BVC ${:#04x}", self.pc, addr);
-            self.inc_pc(2);
         } 
         let old_pch = self.pch();
         self.inc_pc(2);
