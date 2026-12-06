@@ -1,5 +1,3 @@
-use std::ops::Add;
-
 pub struct CPU6502 {
     accumulator: u8,
     psr: u8,   // Processor status register (flags)
@@ -21,7 +19,10 @@ impl CPU6502 {
     pub fn new() -> Self {
         Self {
             accumulator: 0,
-            psr: 0,
+            // On reset, B and unnamed flags are set 
+            // (p27 of the programming manual, plus https://6502.org/forum/viewtopic.php?t=7794 
+            // and https://www.falstad.com/6502/flags.html)
+            psr: 0b00110000,
             sp: 0,
             idx_x: 0,
             idx_y: 0,
@@ -1588,13 +1589,18 @@ impl CPU6502 {
     fn brk(&mut self, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} BRK", self.pc);
+            self.inc_pc(1);
         } 
         if execute {
-            self.push((self.pc + 2) as u8);
-            self.push(self.psr);
+            let (low, high) = bytes_from_double_byte(self.pc + 2);
+            self.push(high);
+            self.push(low);
+            self.push(self.psr | 0b00110000);   // The version of PSR pushed to the stack has its B and unnamed flags set
             self.assign_interrupt(true);
+            let pcl = self.read_memory(0xFFFE);
+            let pch = self.read_memory(0xFFFF);
+            self.pc = double_byte_from_two_single_bytes(pcl, pch);
         }
-        self.inc_pc(1);
         7
     }
 
@@ -1891,7 +1897,7 @@ impl CPU6502 {
             println!("{:#06x} PHP", self.pc);
         } 
         if execute {
-            self.push(self.psr);
+            self.push(self.psr | 0b00110000);   // B and unnamed flags always set when PHP
         }
         self.inc_pc(1);
         3
@@ -1903,6 +1909,8 @@ impl CPU6502 {
         } 
         if execute {
             self.accumulator = self.pull();
+            self.assign_negative(self.accumulator & 128 > 0);
+            self.assign_zero(self.accumulator == 0);
         }
         self.inc_pc(1);
         4
@@ -1926,8 +1934,11 @@ impl CPU6502 {
             println!("{:#06x} ASL A", self.pc);
         } 
         if execute {
+            let result = self.accumulator << 1;
             self.assign_carry(self.accumulator & 0b10000000 > 0);
-            self.accumulator = self.accumulator << 1;
+            self.assign_negative(result & 128 > 0);
+            self.assign_zero(result == 0);
+            self.accumulator = result;
         }
         self.inc_pc(1);
         2
@@ -1940,8 +1951,11 @@ impl CPU6502 {
         } 
         if execute {
             let effective = addr as u16;
+            let result = self.read_memory(effective) << 1;
             self.assign_carry(self.read_memory(effective) & 0b10000000 > 0);
-            self.write_memory(effective, self.read_memory(effective) << 1);
+            self.assign_negative(result & 128 > 0);
+            self.assign_zero(result == 0);
+            self.write_memory(effective, result);
         }
         self.inc_pc(2);
         5
@@ -1954,8 +1968,11 @@ impl CPU6502 {
         } 
         if execute {
             let effective = (addr + self.idx_x) as u16;
+            let result = self.read_memory(effective) << 1;
             self.assign_carry(self.read_memory(effective) & 0b10000000 > 0);
-            self.write_memory(effective, self.read_memory(effective) << 1);
+            self.assign_negative(result & 128 > 0);
+            self.assign_zero(result == 0);
+            self.write_memory(effective, result);
         }
         self.inc_pc(2);
         6
@@ -1969,8 +1986,11 @@ impl CPU6502 {
             println!("{:#06x} ASL ${:#04x}", self.pc, addr);
         } 
         if execute {
+            let result = self.read_memory(addr) << 1;
             self.assign_carry(self.read_memory(addr) & 0b10000000 > 0);
-            self.write_memory(addr, self.read_memory(addr) << 1);
+            self.assign_negative(result & 128 > 0);
+            self.assign_zero(result == 0);
+            self.write_memory(addr, result);
         }
         self.inc_pc(3);
         6
@@ -1985,8 +2005,11 @@ impl CPU6502 {
         } 
         if execute {
             let effective = addr + self.idx_x as u16;
+            let result = self.read_memory(effective) << 1;
             self.assign_carry(self.read_memory(effective) & 0b10000000 > 0);
-            self.write_memory(effective, self.read_memory(effective) << 1);
+            self.assign_negative(result & 128 > 0);
+            self.assign_zero(result == 0);
+            self.write_memory(effective, result);
         }
         self.inc_pc(3);
         7
@@ -2441,13 +2464,14 @@ impl CPU6502 {
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
             println!("{:#06x} JSR ${:#04x}", self.pc, addr);
-            self.inc_pc(3);
         } 
         if execute {
             self.inc_pc(2);
-            self.push(self.pcl()); 
             self.push(self.pch());
+            self.push(self.pcl()); 
             self.jmp(addr);
+        } else {
+            self.inc_pc(3);
         }
         6
     }
@@ -2455,13 +2479,14 @@ impl CPU6502 {
     fn rti(&mut self, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} RTI", self.pc);
-            self.inc_pc(1);
         } 
         if execute {
             self.psr = self.pull();
             let low = self.pull();
             let high = self.pull();
             self.pc = double_byte_from_two_single_bytes(low, high);
+        } else {
+            self.inc_pc(1);
         }
         6
     }
@@ -2544,7 +2569,7 @@ impl CPU6502 {
     fn lda_zero_page(&mut self, execute: bool, disassemble: bool) -> u32 {
         let addr = self.read_memory(self.pc+1);
         if disassemble {
-            println!("{:#06x} LDA ${:#04x}", self.pc, addr);
+            println!("{:#06x} LDA ${:#06x}", self.pc, addr);
         } 
         if execute {
             let value = self.read_memory(addr as u16);
@@ -2572,7 +2597,7 @@ impl CPU6502 {
         let high = self.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
-            println!("{:#06x} LDA ${:#04x}", self.pc, addr);
+            println!("{:#06x} LDA ${:#06x}", self.pc, addr);
         } 
         if execute {
             self.lda(self.read_memory(addr));
@@ -2602,7 +2627,7 @@ impl CPU6502 {
         let addr = double_byte_from_two_single_bytes(low, high);
         let indexed = addr + self.idx_y as u16;
         if disassemble {
-            println!("{:#06x} LDA ${}, X", self.pc, addr);
+            println!("{:#06x} LDA ${:#06x}, X", self.pc, addr);
         } 
         if execute {
             self.lda(self.read_memory(indexed));
@@ -2614,7 +2639,7 @@ impl CPU6502 {
     fn lda_indirect_x(&mut self, execute: bool, disassemble: bool) -> u32 {
         let addr = self.read_memory(self.pc+1);
         if disassemble {
-            println!("{:#06x} LDA (${}, X)", self.pc, addr);
+            println!("{:#06x} LDA (${:#06x}, X)", self.pc, addr);
         } 
         if execute {
             self.lda(self.get_indexed_indirect_value(addr));
@@ -2627,7 +2652,7 @@ impl CPU6502 {
         let addr = self.read_memory(self.pc+1);
         let mut cycles = 5;
         if disassemble {
-            println!("{:#06x} LDA (${}), Y", self.pc, addr);
+            println!("{:#06x} LDA (${:#06x}), Y", self.pc, addr);
         } 
         if execute {
             let (val, crossed) = self.get_indirect_indexed_value(addr);
@@ -2641,7 +2666,7 @@ impl CPU6502 {
     fn ldx_imm(&mut self, execute: bool, disassemble: bool) -> u32 {
         let imm = self.read_memory(self.pc+1);
         if disassemble {
-            println!("{:#06x} LDX #{:#04x}", self.pc, imm);
+            println!("{:#06x} LDX #{:#06x}", self.pc, imm);
         } 
         if execute {
             self.ldx(imm);
@@ -3024,6 +3049,13 @@ fn double_byte_from_two_single_bytes(low_byte: u8, high_byte: u8) -> u16 {
     let mut result = low_byte as u16;
     result = result | (high_byte as u16) << 8;
     result
+}
+
+/// Splits a 16-bit value into two 8-bit values (low, high).
+///
+/// Note the order of the low and high bytes.
+fn bytes_from_double_byte(double_byte: u16) -> (u8, u8) {
+    ((double_byte & 0xFF) as u8, ((double_byte >> 8) & 0x00FF) as u8)
 }
 
 #[cfg(test)]
