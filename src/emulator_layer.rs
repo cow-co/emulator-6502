@@ -1,3 +1,5 @@
+use std::fmt;
+
 pub struct CPU6502 {
     accumulator: u8,
     psr: u8,   // Processor status register (flags)
@@ -586,7 +588,7 @@ impl CPU6502 {
 
     /// For use with the X register
     fn get_indexed_indirect_addr(&self, addr: u8) -> u16 {
-        let indexed = addr + self.idx_x;
+        let indexed = addr.wrapping_add(self.idx_x);
         let effective_low = self.read_memory(indexed as u16);
         let effective_high = self.read_memory((indexed + 1) as u16);
         double_byte_from_two_single_bytes(effective_low, effective_high)
@@ -598,7 +600,7 @@ impl CPU6502 {
         let effective_low = self.read_memory(addr as u16);
         let effective_high = self.read_memory((addr + 1) as u16);
         let effective = double_byte_from_two_single_bytes(effective_low, effective_high);
-        let indexed = effective + self.idx_y as u16;
+        let indexed = effective.wrapping_add(self.idx_y as u16);
         let crossed = ((indexed & 0xFF00) >> 8) as u8 == effective_high;
         (indexed, crossed)
     }
@@ -666,7 +668,7 @@ impl CPU6502 {
     }
 
     fn assign_overflow(&mut self, set: bool) {
-        self.psr = if set { self.psr | 64 } else { self.psr & 0b11011111 };
+        self.psr = if set { self.psr | 64 } else { self.psr & 0b10111111 };
     }
 
     fn assign_negative(&mut self, set: bool) {
@@ -773,22 +775,14 @@ impl CPU6502 {
     /// 
     /// Sets all the necessary flags; does *not* increment PC.
     fn adc(&mut self, value: u8) -> () {
-        let res_with_carry: u16 = self.accumulator as u16 + value as u16 + self.carry_flag() as u16;
-        let res: u8 = self.accumulator.wrapping_add(value).wrapping_add(self.carry_flag() as u8);
+        let res_with_carry: u16 = (self.accumulator as u16).wrapping_add(value as u16).wrapping_add(self.carry_flag() as u16);
+        let res = self.accumulator.wrapping_add(value).wrapping_add(self.carry_flag() as u8);
+        let signed_res = res as i16;
 
-        self.assign_carry(res_with_carry & 256 > 0);
+        self.assign_carry(res_with_carry & 256 > 0);  
         self.assign_negative(res & 128 > 0);
+        self.assign_overflow(signed_res > 127 || signed_res < -127);
         self.assign_zero(res == 0);
-        let acc_neg = self.accumulator & 128 > 0;
-        let val_neg = value & 128 > 0;
-        let res_neg = res & 128 > 0;
-        if !acc_neg && !val_neg {
-            self.assign_overflow(res_neg);
-        } else if acc_neg && val_neg {
-            self.assign_overflow(!res_neg);
-        } else {
-            self.assign_overflow(false);
-        }
 
         self.accumulator = res;
     }
@@ -825,7 +819,8 @@ impl CPU6502 {
             println!("{:#06x} ADC ${}, X", self.pc, addr);
         } 
         if execute {
-            let val = self.read_memory((addr + self.idx_x) as u16);
+            // ZP addressing wraps because it can only address page zero (per the name) rather than carrying to the next page.
+            let val = self.read_memory((addr.wrapping_add(self.idx_x)) as u16);
             self.adc(val);
         }
         self.inc_pc(2);
@@ -882,7 +877,7 @@ impl CPU6502 {
     fn adc_indirect_x(&mut self, execute: bool, disassemble: bool) -> u32 {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
-            println!("{:#06x} ADC (${}, X)", self.pc, addr);
+            println!("{:#06x} ADC (${:#04X}, X)", self.pc, addr);
         } 
         if execute {
             self.adc(self.get_indexed_indirect_value(addr));
@@ -895,7 +890,7 @@ impl CPU6502 {
         let addr = self.read_memory(self.pc + 1);
         let mut cycles = 5;
         if disassemble {
-            println!("{:#06x} ADC (${}), Y", self.pc, addr);
+            println!("{:#06x} ADC (${:#04X}), Y", self.pc, addr);
         } 
         if execute {
             let (val, crossed) = self.get_indirect_indexed_value(addr);
@@ -910,7 +905,8 @@ impl CPU6502 {
     /// 
     /// Sets the necessary flags but does *not* increment PC
     fn dec(&mut self, addr: u16) -> () {
-        let res = self.read_memory(addr) - 1;   // FIXME This should probably be a wrapping_subtract?
+        // XXX Assign carry?
+        let res = self.read_memory(addr).wrapping_sub(1);
         self.write_memory(addr, res);
         self.assign_negative(res & 128 > 0);
         self.assign_zero(res == 0);
@@ -934,7 +930,8 @@ impl CPU6502 {
             println!("{:#06x} DEC ${}, X", self.pc, addr);
         } 
         if execute {
-            let effective = (addr + self.idx_x) as u16;
+            // ZP addressing wraps because it can only address page zero (per the name) rather than carrying to the next page.
+            let effective = (addr.wrapping_add(self.idx_x)) as u16;
             self.dec(effective);
         }
         self.inc_pc(2);
@@ -974,7 +971,7 @@ impl CPU6502 {
             println!("{:#06x} DEX", self.pc);
         } 
         if execute {
-            self.idx_x -= 1;
+            self.idx_x = self.idx_x.wrapping_sub(1);
             self.assign_negative(self.idx_x & 128 > 0);
             self.assign_zero(self.idx_x == 0);
         }
@@ -987,7 +984,7 @@ impl CPU6502 {
             println!("{:#06x} DEY", self.pc);
         } 
         if execute {
-            self.idx_y -= 1;
+            self.idx_y = self.idx_y.wrapping_sub(1);
             self.assign_negative(self.idx_y & 128 > 0);
             self.assign_zero(self.idx_y == 0);
         }
@@ -999,7 +996,8 @@ impl CPU6502 {
     /// 
     /// Sets the necessary flags but does *not* increment PC
     fn inc(&mut self, addr: u16) -> () {
-        let res = self.read_memory(addr) + 1;   // FIXME This should probably be a wrapping_add?
+        // XXX Do we need to set Carry?
+        let res = self.read_memory(addr).wrapping_add(1);
         self.write_memory(addr, res);
         self.assign_negative(res & 128 > 0);
         self.assign_zero(res == 0);
@@ -1023,7 +1021,8 @@ impl CPU6502 {
             println!("{:#06x} INC ${}, X", self.pc, addr);
         } 
         if execute {
-            let effective = (addr + self.idx_x) as u16;
+            // ZP addressing wraps because it can only address page zero (per the name) rather than carrying to the next page.
+            let effective = (addr.wrapping_add(self.idx_x)) as u16;
             self.inc(effective);
         }
         self.inc_pc(2);
@@ -1063,7 +1062,7 @@ impl CPU6502 {
             println!("{:#06x} INX", self.pc);
         } 
         if execute {
-            self.idx_x += 1;
+            self.idx_x = self.idx_x.wrapping_add(1);
             self.assign_negative(self.idx_x & 128 > 0);
             self.assign_zero(self.idx_x == 0);
         }
@@ -1076,7 +1075,7 @@ impl CPU6502 {
             println!("{:#06x} INY", self.pc);
         } 
         if execute {
-            self.idx_y += 1;
+            self.idx_y = self.idx_y.wrapping_add(1);
             self.assign_negative(self.idx_y & 128 > 0);
             self.assign_zero(self.idx_y == 0);
         }
@@ -1088,24 +1087,20 @@ impl CPU6502 {
     /// 
     /// Sets all the necessary flags; does *not* increment PC.
     fn sbc(&mut self, value: u8) -> () {
-        let res_with_carry: u16 = self.accumulator as u16 - value as u16 - self.carry_flag() as u16;
-        let res: u8 = self.accumulator.wrapping_sub(value).wrapping_sub(self.carry_flag() as u8);
+        let ones_comp = !value;
+        self.adc(ones_comp);
+        // let res: u8 = self.accumulator.wrapping_sub(value).wrapping_sub(!self.carry_flag() as u8);
+        // let signed_res = res as i16;
 
-        self.assign_carry(res_with_carry & 256 > 0);
-        self.assign_negative(res & 128 > 0);
-        self.assign_zero(res == 0);
-        let acc_neg = self.accumulator & 128 > 0;
-        let val_neg = value & 128 > 0;
-        let res_neg = res & 128 > 0;
-        if !acc_neg && !val_neg {
-            self.assign_overflow(res_neg);
-        } else if acc_neg && val_neg {
-            self.assign_overflow(!res_neg);
-        } else {
-            self.assign_overflow(false);
-        }
+        // // Page 14 of the 6500 manual:
+        // // set carry if result is non-negative
+        // // set overflow if result is outside the +127 to -127 range
+        // self.assign_carry(res & 128 > 0);  
+        // self.assign_negative(res & 128 > 0);
+        // self.assign_overflow(signed_res > 127 || signed_res < -127);
+        // self.assign_zero(res == 0);
 
-        self.accumulator = res;
+        // self.accumulator = res;
     }
 
     fn sbc_imm(&mut self, execute: bool, disassemble: bool) -> u32 {
@@ -1137,10 +1132,11 @@ impl CPU6502 {
     fn sbc_zero_page_x(&mut self, execute: bool, disassemble: bool) -> u32 {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
-            println!("{:#06x} SBC ${}, X", self.pc, addr);
+            println!("{:#06x} SBC ${:#04x}, X", self.pc, addr);
         } 
         if execute {
-            let val = self.read_memory((addr + self.idx_x) as u16);
+            // ZP addressing wraps because it can only address page zero (per the name) rather than carrying to the next page.
+            let val = self.read_memory((addr.wrapping_add(self.idx_x)) as u16);
             self.sbc(val);
         }
         self.inc_pc(2);
@@ -1152,7 +1148,7 @@ impl CPU6502 {
         let high = self.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
-            println!("{:#06x} SBC ${:#04x}", self.pc, addr);
+            println!("{:#06x} SBC ${:#06x}", self.pc, addr);
         } 
         if execute {
             let val = self.read_memory(addr);
@@ -1168,7 +1164,7 @@ impl CPU6502 {
         let addr = double_byte_from_two_single_bytes(low, high);
         let indexed = addr + self.idx_x as u16;
         if disassemble {
-            println!("{:#06x} SBC ${}, X", self.pc, addr);
+            println!("{:#06x} SBC ${:#06x}, X", self.pc, addr);
         } 
         if execute {
             let val = self.read_memory(indexed);
@@ -1184,7 +1180,7 @@ impl CPU6502 {
         let addr = double_byte_from_two_single_bytes(low, high);
         let indexed = addr + self.idx_y as u16;
         if disassemble {
-            println!("{:#06x} SBC ${}, Y", self.pc, addr);
+            println!("{:#06x} SBC ${:#06x}, Y", self.pc, addr);
         } 
         if execute {
             let val = self.read_memory(indexed);
@@ -1197,7 +1193,7 @@ impl CPU6502 {
     fn sbc_indirect_x(&mut self, execute: bool, disassemble: bool) -> u32 {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
-            println!("{:#06x} SBC (${}, X)", self.pc, addr);
+            println!("{:#06x} SBC (${:#04X}, X)", self.pc, addr);
         } 
         if execute {
             self.sbc(self.get_indexed_indirect_value(addr));
@@ -1210,7 +1206,7 @@ impl CPU6502 {
         let addr = self.read_memory(self.pc + 1);
         let mut cycles = 5;
         if disassemble {
-            println!("{:#06x} SBC (${}), Y", self.pc, addr);
+            println!("{:#06x} SBC (${:#04X}), Y", self.pc, addr);
         } 
         if execute {
             let (val, crossed) = self.get_indirect_indexed_value(addr);
@@ -1264,7 +1260,8 @@ impl CPU6502 {
             println!("{:#06x} AND ${}, X", self.pc, addr);
         } 
         if execute {
-            let val = self.read_memory((addr + self.idx_x) as u16);
+            // ZP addressing wraps because it can only address page zero (per the name) rather than carrying to the next page.
+            let val = self.read_memory((addr.wrapping_add(self.idx_x)) as u16);
             self.and(val);
         }
         self.inc_pc(2);
@@ -1321,7 +1318,7 @@ impl CPU6502 {
     fn and_indirect_x(&mut self, execute: bool, disassemble: bool) -> u32 {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
-            println!("{:#06x} AND (${}, X)", self.pc, addr);
+            println!("{:#06x} AND (${:#04X}, X)", self.pc, addr);
         } 
         if execute {
             self.and(self.get_indexed_indirect_value(addr));
@@ -1333,7 +1330,7 @@ impl CPU6502 {
     fn and_indirect_y(&mut self, execute: bool, disassemble: bool) -> u32 {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
-            println!("{:#06x} AND (${}), Y", self.pc, addr);
+            println!("{:#06x} AND (${:#04X}), Y", self.pc, addr);
         } 
         if execute {
             let (val, _crossed) = self.get_indirect_indexed_value(addr);
@@ -1383,7 +1380,8 @@ impl CPU6502 {
             println!("{:#06x} ORA ${}, X", self.pc, addr);
         } 
         if execute {
-            let val = self.read_memory((addr + self.idx_x) as u16);
+            // ZP addressing wraps because it can only address page zero (per the name) rather than carrying to the next page.
+            let val = self.read_memory((addr.wrapping_add(self.idx_x)) as u16);
             self.ora(val);
         }
         self.inc_pc(2);
@@ -1440,7 +1438,7 @@ impl CPU6502 {
     fn ora_indirect_x(&mut self, execute: bool, disassemble: bool) -> u32 {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
-            println!("{:#06x} ORA (${}, X)", self.pc, addr);
+            println!("{:#06x} ORA (${:#04X}, X)", self.pc, addr);
         } 
         if execute {
             self.ora(self.get_indexed_indirect_value(addr));
@@ -1452,7 +1450,7 @@ impl CPU6502 {
     fn ora_indirect_y(&mut self, execute: bool, disassemble: bool) -> u32 {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
-            println!("{:#06x} ORA (${}), Y", self.pc, addr);
+            println!("{:#06x} ORA (${:#04X}), Y", self.pc, addr);
         } 
         if execute {
             let (val, _crossed) = self.get_indirect_indexed_value(addr);
@@ -1502,7 +1500,8 @@ impl CPU6502 {
             println!("{:#06x} EOR ${}, X", self.pc, addr);
         } 
         if execute {
-            let val = self.read_memory((addr + self.idx_x) as u16);
+            // ZP addressing wraps because it can only address page zero (per the name) rather than carrying to the next page.
+            let val = self.read_memory((addr.wrapping_add(self.idx_x)) as u16);
             self.eor(val);
         }
         self.inc_pc(2);
@@ -1559,7 +1558,7 @@ impl CPU6502 {
     fn eor_indirect_x(&mut self, execute: bool, disassemble: bool) -> u32 {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
-            println!("{:#06x} EOR (${}, X)", self.pc, addr);
+            println!("{:#06x} EOR (${:#04X}, X)", self.pc, addr);
         } 
         if execute {
             self.eor(self.get_indexed_indirect_value(addr));
@@ -1572,7 +1571,7 @@ impl CPU6502 {
         let addr = self.read_memory(self.pc + 1);
         let mut cycles = 5;
         if disassemble {
-            println!("{:#06x} EOR (${}), Y", self.pc, addr);
+            println!("{:#06x} EOR (${:#04X}), Y", self.pc, addr);
         } 
         if execute {
             let (val, crossed) = self.get_indirect_indexed_value(addr);
@@ -1589,7 +1588,6 @@ impl CPU6502 {
     fn brk(&mut self, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} BRK", self.pc);
-            self.inc_pc(1);
         } 
         if execute {
             let (low, high) = bytes_from_double_byte(self.pc + 2);
@@ -1600,21 +1598,23 @@ impl CPU6502 {
             let pcl = self.read_memory(0xFFFE);
             let pch = self.read_memory(0xFFFF);
             self.pc = double_byte_from_two_single_bytes(pcl, pch);
+        } else {
+            self.inc_pc(1);
         }
         7
     }
 
     fn bit(&mut self, value: u8) {
         let res = self.accumulator & value;
-        self.assign_negative((res & 128) > 0);
-        self.assign_overflow((res & 64) > 0);
+        self.assign_negative((value & 128) > 0);
+        self.assign_overflow((value & 64) > 0);
         self.assign_zero(res == 0);
     }
 
     fn bit_zero_page(&mut self, execute: bool, disassemble: bool) -> u32 {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
-            println!("{:#06x} BIT ${:#04x}", self.pc, addr);
+            println!("{:#06x} BIT ${:#06x}", self.pc, addr);
         } 
         if execute {
             self.bit(self.read_memory(addr as u16));
@@ -1628,7 +1628,7 @@ impl CPU6502 {
         let high = self.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
-            println!("{:#06x} BIT ${:#04x}", self.pc, addr);
+            println!("{:#06x} BIT ${:#06x}", self.pc, addr);
         } 
         if execute {
             self.bit(self.read_memory(addr));
@@ -1677,10 +1677,11 @@ impl CPU6502 {
     fn cmp_zero_page_x(&mut self, execute: bool, disassemble: bool) -> u32 {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
-            println!("{:#06x} CMP ${}, X", self.pc, addr);
+            println!("{:#06x} CMP ${:#04x}, X", self.pc, addr);
         } 
         if execute {
-            let val = self.read_memory((addr + self.idx_x) as u16);
+            // ZP addressing wraps because it can only address page zero (per the name) rather than carrying to the next page.
+            let val = self.read_memory((addr.wrapping_add(self.idx_x)) as u16);
             self.cmp(val);
         }
         self.inc_pc(2);
@@ -1692,7 +1693,7 @@ impl CPU6502 {
         let high = self.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
-            println!("{:#06x} CMP ${:#04x}", self.pc, addr);
+            println!("{:#06x} CMP ${:#06x}", self.pc, addr);
         } 
         if execute {
             let val = self.read_memory(addr);
@@ -1708,7 +1709,7 @@ impl CPU6502 {
         let addr = double_byte_from_two_single_bytes(low, high);
         let indexed = addr + self.idx_x as u16;
         if disassemble {
-            println!("{:#06x} CMP ${}, X", self.pc, addr);
+            println!("{:#06x} CMP ${:#06x}, X", self.pc, addr);
         } 
         if execute {
             let val = self.read_memory(indexed);
@@ -1724,7 +1725,7 @@ impl CPU6502 {
         let addr = double_byte_from_two_single_bytes(low, high);
         let indexed = addr + self.idx_y as u16;
         if disassemble {
-            println!("{:#06x} CMP ${}, Y", self.pc, addr);
+            println!("{:#06x} CMP ${:#06x}, Y", self.pc, addr);
         } 
         if execute {
             let val = self.read_memory(indexed);
@@ -1737,7 +1738,7 @@ impl CPU6502 {
     fn cmp_indirect_x(&mut self, execute: bool, disassemble: bool) -> u32 {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
-            println!("{:#06x} CMP (${}, X)", self.pc, addr);
+            println!("{:#06x} CMP (${:#04x}, X)", self.pc, addr);
         } 
         if execute {
             self.cmp(self.get_indexed_indirect_value(addr));
@@ -1750,7 +1751,7 @@ impl CPU6502 {
         let addr = self.read_memory(self.pc + 1);
         let mut cycles = 5;
         if disassemble {
-            println!("{:#06x} CMP (${}), Y", self.pc, addr);
+            println!("{:#06x} CMP (${:#04x}), Y", self.pc, addr);
         } 
         if execute {
             let (val, crossed) = self.get_indirect_indexed_value(addr);
@@ -1869,11 +1870,11 @@ impl CPU6502 {
         let offset_addr: u16 = 0x0100;
         let stack_addr = offset_addr + self.sp as u16;
         self.write_memory(stack_addr, value);
-        self.sp -= 1;
+        self.sp = self.sp.wrapping_sub(1);
     }
 
     fn pull(&mut self) -> u8 {
-        self.sp += 1;
+        self.sp = self.sp.wrapping_add(1);
         // This is a constant value added to the SP to get the actual stack address, 
         // see page 123 of the MCS6500 Family Programming manual
         let offset_addr: u16 = 0x0100;
@@ -1967,7 +1968,8 @@ impl CPU6502 {
             println!("{:#06x} ASL ${}, X", self.pc, addr);
         } 
         if execute {
-            let effective = (addr + self.idx_x) as u16;
+            // ZP addressing wraps because it can only address page zero (per the name) rather than carrying to the next page.
+            let effective = (addr.wrapping_add(self.idx_x)) as u16;
             let result = self.read_memory(effective) << 1;
             self.assign_carry(self.read_memory(effective) & 0b10000000 > 0);
             self.assign_negative(result & 128 > 0);
@@ -2021,7 +2023,9 @@ impl CPU6502 {
         } 
         if execute {
             self.assign_carry(self.accumulator & 1 > 0);
+            self.assign_negative(false);
             self.accumulator = self.accumulator >> 1;
+            self.assign_zero(self.accumulator == 0);
         }
         self.inc_pc(1);
         2
@@ -2034,8 +2038,11 @@ impl CPU6502 {
         } 
         if execute {
             let effective = addr as u16;
+            let res = self.read_memory(effective) >> 1;
             self.assign_carry(self.read_memory(effective) & 1 > 0);
-            self.write_memory(effective, self.read_memory(effective) >> 1);
+            self.assign_negative(false);
+            self.write_memory(effective, res);
+            self.assign_zero(res == 0);
         }
         self.inc_pc(2);
         5
@@ -2047,9 +2054,13 @@ impl CPU6502 {
             println!("{:#06x} LSR ${}, X", self.pc, addr);
         } 
         if execute {
-            let effective = (addr + self.idx_x) as u16;
+            // ZP addressing wraps because it can only address page zero (per the name) rather than carrying to the next page.
+            let effective = (addr.wrapping_add(self.idx_x)) as u16;
+            let res = self.read_memory(effective) >> 1;
             self.assign_carry(self.read_memory(effective) & 1 > 0);
-            self.write_memory(effective, self.read_memory(effective) >> 1);
+            self.assign_negative(false);
+            self.write_memory(effective, res);
+            self.assign_zero(res == 0);
         }
         self.inc_pc(2);
         6
@@ -2063,8 +2074,11 @@ impl CPU6502 {
             println!("{:#06x} LSR ${:#04x}", self.pc, addr);
         } 
         if execute {
+            let res = self.read_memory(addr) >> 1;
             self.assign_carry(self.read_memory(addr) & 1 > 0);
-            self.write_memory(addr, self.read_memory(addr) >> 1);
+            self.assign_negative(false);
+            self.write_memory(addr, res);
+            self.assign_zero(res == 0);
         }
         self.inc_pc(3);
         6
@@ -2079,8 +2093,11 @@ impl CPU6502 {
         } 
         if execute {
             let effective = addr + self.idx_x as u16;
+            let res = self.read_memory(effective) >> 1;
             self.assign_carry(self.read_memory(effective) & 1 > 0);
-            self.write_memory(effective, self.read_memory(effective) >> 1);
+            self.assign_negative(false);
+            self.write_memory(effective, res);
+            self.assign_zero(res == 0);
         }
         self.inc_pc(3);
         7
@@ -2091,14 +2108,15 @@ impl CPU6502 {
             println!("{:#06x} ROL A", self.pc);
         } 
         if execute {
-            let should_set_carry = self.accumulator & 0b10000000 > 0;
+            let should_set_carry = self.accumulator & 128 > 0;
+
+            self.assign_negative(self.accumulator & 64 > 0);
             self.accumulator = self.accumulator << 1;
             if self.carry_flag() {
                 self.accumulator = self.accumulator | 1;
             }
-            if should_set_carry {
-                self.assign_carry(true);
-            }
+            self.assign_carry(should_set_carry);
+            self.assign_zero(self.accumulator == 0);
         }
         self.inc_pc(1);
         2
@@ -2112,14 +2130,16 @@ impl CPU6502 {
         if execute {
             let effective = addr as u16;
             let val = self.read_memory(effective);
-            let should_set_carry = val & 0b10000000 > 0;
-            self.write_memory(effective, val << 1);
+            let mut res = val << 1;
+            let should_set_carry = val & 128 > 0;
+
+            self.assign_negative(val & 64 > 0);
             if self.carry_flag() {
-                self.write_memory(effective, val | 1);
+                res = res | 1;
             }
-            if should_set_carry {
-                self.assign_carry(true);
-            }
+            self.assign_carry(should_set_carry);
+            self.write_memory(effective, res);
+            self.assign_zero(res == 0);
         }
         self.inc_pc(2);
         5
@@ -2131,16 +2151,19 @@ impl CPU6502 {
             println!("{:#06x} ROL ${}, X", self.pc, addr);
         } 
         if execute {
-            let effective = (addr + self.idx_x) as u16;
+            // ZP addressing wraps because it can only address page zero (per the name) rather than carrying to the next page.
+            let effective = (addr.wrapping_add(self.idx_x)) as u16;
             let val = self.read_memory(effective);
-            let should_set_carry = val & 0b10000000 > 0;
-            self.write_memory(effective, val << 1);
+            let mut res = val << 1;
+            let should_set_carry = val & 128 > 0;
+
+            self.assign_negative(val & 64 > 0);
             if self.carry_flag() {
-                self.write_memory(effective, val | 1);
+                res = res | 1;
             }
-            if should_set_carry {
-                self.assign_carry(true);
-            }
+            self.assign_carry(should_set_carry);
+            self.write_memory(effective, res);
+            self.assign_zero(res == 0);
         }
         self.inc_pc(2);
         6
@@ -2155,14 +2178,16 @@ impl CPU6502 {
         } 
         if execute {
             let val = self.read_memory(addr);
-            let should_set_carry = val & 0b10000000 > 0;
-            self.write_memory(addr, val << 1);
+            let mut res = val << 1;
+            let should_set_carry = val & 128 > 0;
+            
+            self.assign_negative(val & 64 > 0);
             if self.carry_flag() {
-                self.write_memory(addr, val | 1);
+                res = res | 1;
             }
-            if should_set_carry {
-                self.assign_carry(true);
-            }
+            self.assign_carry(should_set_carry);
+            self.write_memory(addr, res);
+            self.assign_zero(res == 0);
         }
         self.inc_pc(3);
         6
@@ -2178,14 +2203,16 @@ impl CPU6502 {
         if execute {
             let effective = addr + self.idx_x as u16;
             let val = self.read_memory(effective);
-            let should_set_carry = val & 0b10000000 > 0;
-            self.write_memory(effective, val << 1);
+            let mut res = val << 1;
+            let should_set_carry = val & 128 > 0;
+
+            self.assign_negative(val & 64 > 0);
             if self.carry_flag() {
-                self.write_memory(effective, val | 1);
+                res = res | 1;
             }
-            if should_set_carry {
-                self.assign_carry(true);
-            }
+            self.assign_carry(should_set_carry);
+            self.write_memory(effective, res);
+            self.assign_zero(res == 0);
         }
         self.inc_pc(3);
         7
@@ -2197,13 +2224,14 @@ impl CPU6502 {
         } 
         if execute {
             let should_set_carry = self.accumulator & 1 > 0;
+
             self.accumulator = self.accumulator >> 1;
+            self.assign_negative(self.carry_flag());
             if self.carry_flag() {
-                self.accumulator = self.accumulator | 0b10000000;
+                self.accumulator = self.accumulator | 128;
             }
-            if should_set_carry {
-                self.assign_carry(true);
-            }
+            self.assign_zero(self.accumulator == 0);
+            self.assign_carry(should_set_carry);
         }
         self.inc_pc(1);
         2
@@ -2215,15 +2243,18 @@ impl CPU6502 {
             println!("{:#06x} ROR ${:#04x}", self.pc, addr);
         } 
         if execute {
-            let val = self.read_memory(addr as u16);
+            let effective = addr as u16;
+            let val = self.read_memory(effective);
+            let mut res = val >> 1;
             let should_set_carry = val & 1 > 0;
-            self.write_memory(addr as u16, val >> 1);
+
             if self.carry_flag() {
-                self.write_memory(addr as u16, val | 0b10000000);
+                res = res | 128;
             }
-            if should_set_carry {
-                self.assign_carry(true);
-            }
+            self.assign_negative(self.carry_flag());
+            self.assign_carry(should_set_carry);
+            self.write_memory(effective, res);
+            self.assign_zero(res == 0);
         }
         self.inc_pc(2);
         5
@@ -2232,19 +2263,22 @@ impl CPU6502 {
     fn ror_zero_page_x(&mut self, execute: bool, disassemble: bool) -> u32 {
         let addr = self.read_memory(self.pc + 1);
         if disassemble {
-            println!("{:#06x} ROR ${}, X", self.pc, addr);
+            println!("{:#06x} ROR ${:#04x}, X", self.pc, addr);
         } 
         if execute {
-            let effective = (addr + self.idx_x) as u16;
+            // ZP addressing wraps because it can only address page zero (per the name) rather than carrying to the next page.
+            let effective = (addr.wrapping_add(self.idx_x)) as u16;
             let val = self.read_memory(effective);
+            let mut res = val >> 1;
             let should_set_carry = val & 1 > 0;
-            self.write_memory(effective, val >> 1);
+
             if self.carry_flag() {
-                self.write_memory(effective, val | 0b10000000);
+                res = res | 128;
             }
-            if should_set_carry {
-                self.assign_carry(true);
-            }
+            self.assign_negative(self.carry_flag());
+            self.assign_carry(should_set_carry);
+            self.write_memory(effective, res);
+            self.assign_zero(res == 0);
         }
         self.inc_pc(2);
         6
@@ -2255,19 +2289,21 @@ impl CPU6502 {
         let high = self.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
-            println!("{:#06x} ROR ${:#04x}", self.pc, addr);
+            println!("{:#06x} ROR ${:#06x}", self.pc, addr);
         } 
         if execute {
             let effective = addr as u16;
             let val = self.read_memory(effective);
+            let mut res = val >> 1;
             let should_set_carry = val & 1 > 0;
-            self.write_memory(effective, val >> 1);
+
             if self.carry_flag() {
-                self.write_memory(effective, val | 0b10000000);
+                res = res | 128;
             }
-            if should_set_carry {
-                self.assign_carry(true);
-            }
+            self.assign_negative(self.carry_flag());
+            self.assign_carry(should_set_carry);
+            self.write_memory(effective, res);
+            self.assign_zero(res == 0);
         }
         self.inc_pc(3);
         6
@@ -2278,19 +2314,21 @@ impl CPU6502 {
         let high = self.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
-            println!("{:#06x} ROR ${}, X", self.pc, addr);
+            println!("{:#06x} ROR ${:#06x}, X", self.pc, addr);
         } 
         if execute {
             let effective = addr + self.idx_x as u16;
             let val = self.read_memory(effective);
+            let mut res = val >> 1;
             let should_set_carry = val & 1 > 0;
-            self.write_memory(effective, val >> 1);
+            
             if self.carry_flag() {
-                self.write_memory(effective, val | 0b10000000);
+                res = res | 128;
             }
-            if should_set_carry {
-                self.assign_carry(true);
-            }
+            self.assign_negative(self.carry_flag());
+            self.assign_carry(should_set_carry);
+            self.write_memory(effective, res);
+            self.assign_zero(res == 0);
         }
         self.inc_pc(3);
         7
@@ -2585,7 +2623,8 @@ impl CPU6502 {
             println!("{:#06x} LDA ${}, X", self.pc, addr);
         } 
         if execute {
-            let value = self.read_memory((addr + self.idx_x) as u16);
+            // ZP addressing wraps because it can only address page zero (per the name) rather than carrying to the next page.
+            let value = self.read_memory((addr.wrapping_add(self.idx_x)) as u16);
             self.lda(value);
         }
         self.inc_pc(2);
@@ -2639,7 +2678,7 @@ impl CPU6502 {
     fn lda_indirect_x(&mut self, execute: bool, disassemble: bool) -> u32 {
         let addr = self.read_memory(self.pc+1);
         if disassemble {
-            println!("{:#06x} LDA (${:#06x}, X)", self.pc, addr);
+            println!("{:#06x} LDA (${:#04x}, X)", self.pc, addr);
         } 
         if execute {
             self.lda(self.get_indexed_indirect_value(addr));
@@ -2652,7 +2691,7 @@ impl CPU6502 {
         let addr = self.read_memory(self.pc+1);
         let mut cycles = 5;
         if disassemble {
-            println!("{:#06x} LDA (${:#06x}), Y", self.pc, addr);
+            println!("{:#06x} LDA (${:#04x}), Y", self.pc, addr);
         } 
         if execute {
             let (val, crossed) = self.get_indirect_indexed_value(addr);
@@ -2694,7 +2733,8 @@ impl CPU6502 {
             println!("{:#06x} LDX ${}, Y", self.pc, addr);
         } 
         if execute {
-        let value = self.read_memory((addr + self.idx_y) as u16);
+            // ZP addressing wraps because it can only address page zero (per the name) rather than carrying to the next page.
+            let value = self.read_memory((addr.wrapping_add(self.idx_y)) as u16);
             self.ldx(value);
         }
         self.inc_pc(2);
@@ -2761,7 +2801,8 @@ impl CPU6502 {
             println!("{:#06x} LDY ${}, Y", self.pc, addr);
         } 
         if execute {
-            let value = self.read_memory((addr + self.idx_x) as u16);
+            // ZP addressing wraps because it can only address page zero (per the name) rather than carrying to the next page.
+            let value = self.read_memory((addr.wrapping_add(self.idx_x)) as u16);
             self.ldy(value);
         }
         self.inc_pc(2);
@@ -2815,7 +2856,8 @@ impl CPU6502 {
             println!("{:#06x} STA ${}, X", self.pc, addr);
         } 
         if execute {
-            self.sta((addr + self.idx_x) as u16);
+            // ZP addressing wraps because it can only address page zero (per the name) rather than carrying to the next page.
+            self.sta((addr.wrapping_add(self.idx_x)) as u16);
         }
         self.inc_pc(2);
         4
@@ -2866,7 +2908,7 @@ impl CPU6502 {
     fn sta_indirect_x(&mut self, execute: bool, disassemble: bool) -> u32 {
         let addr = self.read_memory(self.pc+1);
         if disassemble {
-            println!("{:#06x} STA (${}, X)", self.pc, addr);
+            println!("{:#06x} STA (${:#04X}, X)", self.pc, addr);
         } 
         if execute {
             self.sta(self.get_indexed_indirect_addr(addr));
@@ -2878,7 +2920,7 @@ impl CPU6502 {
     fn sta_indirect_y(&mut self, execute: bool, disassemble: bool) -> u32 {
         let addr = self.read_memory(self.pc+1);
         if disassemble {
-            println!("{:#06x} STA (${}), Y", self.pc, addr);
+            println!("{:#06x} STA (${:#04X}), Y", self.pc, addr);
         } 
         if execute {
             let (effective, _cross) = self.get_indirect_indexed_addr(addr);
@@ -2906,7 +2948,7 @@ impl CPU6502 {
             println!("{:#06x} STX ${}, Y", self.pc, addr);
         } 
         if execute {
-            self.stx((addr + self.idx_y) as u16);
+            self.stx((addr.wrapping_add(self.idx_y)) as u16);
         }
         self.inc_pc(2);
         4
@@ -2944,7 +2986,7 @@ impl CPU6502 {
             println!("{:#06x} STY ${}, X", self.pc, addr);
         } 
         if execute {
-            self.sty((addr + self.idx_x) as u16);
+            self.sty((addr.wrapping_add(self.idx_x)) as u16);
         }
         self.inc_pc(2);
         4
@@ -3040,6 +3082,25 @@ impl CPU6502 {
         2
     }
 
+}
+
+impl fmt::Debug for CPU6502 {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, 
+            "A   = {:#04x}
+            X   = {:#04x}
+            Y   = {:#04x}
+            PSR = {:#010b}
+            PC  = {:#06x}
+            SP  = {:#04x}", 
+            self.accumulator,
+            self.idx_x,
+            self.idx_y,
+            self.psr,
+            self.pc,
+            self.sp
+        )
+    }
 }
 
 /// Concatenates two single-byte values into one 16-bit value. Usually used for constructing memory addresses.
