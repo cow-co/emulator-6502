@@ -10,6 +10,7 @@ pub struct CPU6502 {
 
     memory: [u8; 65536], // The 650X series can address 65K of memory
     execution_complete: bool,
+    execution_start: u16,
 
     // Various constants for the processor
     micros_per_cycle: u8,
@@ -31,6 +32,7 @@ impl CPU6502 {
             pc: 0,
             memory: [0; 65536],
             execution_complete: false, 
+            execution_start: 0,
             micros_per_cycle: 1, // The baseline 6502 was a 1 MHz processor
             instructions: [
             CPU6502::brk,
@@ -552,6 +554,7 @@ impl CPU6502 {
     /// executable is loaded into memory at a non-zero base address.
     pub fn set_execution_address(&mut self, exec_addr: u16) {
         self.pc = exec_addr;
+        self.execution_start = exec_addr;
     }
 
     pub fn run_instruction(&mut self, execute_mode: bool, include_disassembly: bool) {
@@ -633,6 +636,10 @@ impl CPU6502 {
 
     fn zero_flag(&self) -> bool {
         self.psr & 0b00000010 > 0
+    }
+
+    fn decimal_flag(&self) -> bool {
+         self.psr & 0b00001000 > 0
     }
 
     fn overflow_flag(&self) -> bool {
@@ -774,17 +781,41 @@ impl CPU6502 {
     /// Addition with carry
     /// 
     /// Sets all the necessary flags; does *not* increment PC.
+    /// Handles the addition as binary-coded decimal (BCD) if decimal flag is set; note that in this case only documented 
+    /// behaviour is used with the flags, ie. only carry is set/reset.
     fn adc(&mut self, value: u8) -> () {
-        let res_with_carry: u16 = (self.accumulator as u16).wrapping_add(value as u16).wrapping_add(self.carry_flag() as u16);
-        let res = self.accumulator.wrapping_add(value).wrapping_add(self.carry_flag() as u8);
-        let signed_res = res as i16;
+        if self.decimal_flag() {
+            println!("BCD Adding {:#010b} with {:#010b} (carry bit: {})", self.accumulator, value, self.carry_flag());
+            let acc_adj = decimal_adjust_value(self.accumulator);
+            let val_adj = decimal_adjust_value(value);
+            let low_digit_result = (acc_adj & 0x0F) + (val_adj & 0x0F) + self.carry_flag() as u8;
+            let carry_out_of_low = low_digit_result > 9;
+            let low_nibble = if carry_out_of_low { low_digit_result - 10 } else { low_digit_result };
 
-        self.assign_carry(res_with_carry & 256 > 0);  
-        self.assign_negative(res & 128 > 0);
-        self.assign_overflow(signed_res > 127 || signed_res < -127);
-        self.assign_zero(res == 0);
+            let high_digit_result = ((acc_adj >> 4) & 0x0F) + ((val_adj >> 4) & 0x0F) + carry_out_of_low as u8;
+            let high_nibble = if high_digit_result > 9 { high_digit_result - 10 } else { high_digit_result };
+            let res = low_nibble | (high_nibble << 4);
 
-        self.accumulator = res;
+            // Behaviour for Z, V and N flags is not explicitly defined for decimal mode, 
+            // so I'm defaulting to not changing their states.
+            // Note: 153 is the BCD form of 99
+            self.assign_carry(high_digit_result > 9);
+            //self.accumulator = if self.carry_flag() { 153 } else { res };
+            self.accumulator = res
+        } else {
+            let res_with_carry: u16 = (self.accumulator as u16).wrapping_add(value as u16).wrapping_add(self.carry_flag() as u16);
+            let res = self.accumulator.wrapping_add(value).wrapping_add(self.carry_flag() as u8);
+            let acc_sign = self.accumulator & 128 > 0;
+            let val_sign = value & 128 > 0;
+            let res_sign = res & 128 > 0;
+            let sign_same = acc_sign == val_sign;
+
+            self.assign_carry(res_with_carry & 256 > 0);
+            self.assign_negative(res & 128 > 0);
+            self.assign_overflow(sign_same && (acc_sign != res_sign));
+            self.assign_zero(res == 0);
+            self.accumulator = res;
+        }
     }
 
     fn adc_imm(&mut self, execute: bool, disassemble: bool) -> u32 {
@@ -1089,18 +1120,6 @@ impl CPU6502 {
     fn sbc(&mut self, value: u8) -> () {
         let ones_comp = !value;
         self.adc(ones_comp);
-        // let res: u8 = self.accumulator.wrapping_sub(value).wrapping_sub(!self.carry_flag() as u8);
-        // let signed_res = res as i16;
-
-        // // Page 14 of the 6500 manual:
-        // // set carry if result is non-negative
-        // // set overflow if result is outside the +127 to -127 range
-        // self.assign_carry(res & 128 > 0);  
-        // self.assign_negative(res & 128 > 0);
-        // self.assign_overflow(signed_res > 127 || signed_res < -127);
-        // self.assign_zero(res == 0);
-
-        // self.accumulator = res;
     }
 
     fn sbc_imm(&mut self, execute: bool, disassemble: bool) -> u32 {
@@ -1643,6 +1662,7 @@ impl CPU6502 {
     /// 
     /// Sets the necessary flags but does *not* increment PC
     fn cmp(&mut self, value: u8) {
+        println!("Comparing A = {} with {}", self.accumulator, value);
         let res = self.accumulator.wrapping_sub(value);
         self.assign_zero(res == 0);
         self.assign_negative(res & 128 > 0);
@@ -2342,7 +2362,7 @@ impl CPU6502 {
         if relative_addr & 128 > 0 {
             let relative_pos = (!(relative_addr - 1)) as u16;
             if relative_pos == 2 {
-                println!("Infinite loop (branch to self) caught!");
+                println!("Infinite loop (branch to self) caught at {:#06x}!", self.pc);
                 self.execution_complete = true;
             }
             self.pc -= relative_pos;
@@ -2459,6 +2479,9 @@ impl CPU6502 {
         if addr == self.pc {
             self.execution_complete = true;
             println!("Infinite loop caught!");
+        } else if addr == self.execution_start {
+            self.execution_complete = true;
+            println!("Program is looping back to the start!");
         }
         self.pc = addr;
     }
@@ -2468,7 +2491,7 @@ impl CPU6502 {
         let high = self.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
-            println!("{:#06x} JMP ${:#04x}", self.pc, addr);    // FIXME Looks like it's reading the wrong addr!
+            println!("{:#06x} JMP ${:#06x}", self.pc, addr);
         } 
         if execute {
             self.jmp(addr);
@@ -2483,7 +2506,7 @@ impl CPU6502 {
         let high = self.read_memory(self.pc + 2);
         let indirected = double_byte_from_two_single_bytes(low, high);
         if disassemble {
-            println!("{:#06x} JMP (${})", self.pc, indirected);
+            println!("{:#06x} JMP (${:#06x})", self.pc, indirected);
         } 
         if execute {
             let addr_low = self.read_memory(indirected);
@@ -2501,7 +2524,7 @@ impl CPU6502 {
         let high = self.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
-            println!("{:#06x} JSR ${:#04x}", self.pc, addr);
+            println!("{:#06x} JSR ${:#06x}", self.pc, addr);
         } 
         if execute {
             self.inc_pc(2);
@@ -3112,6 +3135,15 @@ fn double_byte_from_two_single_bytes(low_byte: u8, high_byte: u8) -> u16 {
     result
 }
 
+
+fn decimal_adjust_value(value: u8) -> u8 {
+    let low_nib = value & 0x0F;
+    let low_dig = if low_nib > 9 { 9 } else { low_nib };
+    let high_nib = (value & 0xF0) >> 4;
+    let high_dig = if high_nib > 9 { 9 } else { high_nib };
+    return low_dig | (high_dig << 4);
+}
+
 /// Splits a 16-bit value into two 8-bit values (low, high).
 ///
 /// Note the order of the low and high bytes.
@@ -3156,5 +3188,30 @@ mod tests {
         let low: u8 = 255;
         let high: u8 = 255;
         assert_eq!(double_byte_from_two_single_bytes(low, high), 65535);
+    }
+
+    #[test]
+    fn decimal_adjust_zero() {
+        assert_eq!(decimal_adjust_value(0), 0);
+    }
+
+    #[test]
+    fn decimal_adjust_one() {
+        assert_eq!(decimal_adjust_value(0), 0);
+    }
+
+    #[test]
+    fn decimal_adjust_low_nibble_greater_than_nine() {
+        assert_eq!(decimal_adjust_value(0b00001010), 0b00001001);
+    }
+
+    #[test]
+    fn decimal_adjust_high_nibble_greater_than_nine() {
+        assert_eq!(decimal_adjust_value(0b10100000), 0b10010000);
+    }
+
+    #[test]
+    fn decimal_adjust_both_nibbles_greater_than_nine() {
+        assert_eq!(decimal_adjust_value(0b10101010), 0b10011001);
     }
 }
