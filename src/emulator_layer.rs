@@ -786,22 +786,36 @@ impl CPU6502 {
     fn adc(&mut self, value: u8) -> () {
         if self.decimal_flag() {
             println!("BCD Adding {:#010b} with {:#010b} (carry bit: {})", self.accumulator, value, self.carry_flag());
-            let acc_adj = decimal_adjust_value(self.accumulator);
-            let val_adj = decimal_adjust_value(value);
-            let low_digit_result = (acc_adj & 0x0F) + (val_adj & 0x0F) + self.carry_flag() as u8;
-            let carry_out_of_low = low_digit_result > 9;
-            let low_nibble = if carry_out_of_low { low_digit_result - 10 } else { low_digit_result };
+            // let acc_adj = decimal_adjust_value(self.accumulator);
+            // let val_adj = decimal_adjust_value(value);
+            // let low_digit_result = (acc_adj & 0x0F) + (val_adj & 0x0F) + self.carry_flag() as u8;
+            // let carry_out_of_low = low_digit_result > 9;
+            // let low_nibble = if carry_out_of_low { low_digit_result + 6 } else { low_digit_result };
 
-            let high_digit_result = ((acc_adj >> 4) & 0x0F) + ((val_adj >> 4) & 0x0F) + carry_out_of_low as u8;
-            let high_nibble = if high_digit_result > 9 { high_digit_result - 10 } else { high_digit_result };
-            let res = low_nibble | (high_nibble << 4);
+            // let high_digit_result = ((acc_adj >> 4) & 0x0F) + ((val_adj >> 4) & 0x0F) + carry_out_of_low as u8;
+            // let carry_out_of_high = high_digit_result > 9;
+            // let high_nibble = if carry_out_of_high { high_digit_result + 6 } else { high_digit_result };
+            // let res = (low_nibble & 0x0F) | ((high_nibble & 0x0F) << 4);
 
-            // Behaviour for Z, V and N flags is not explicitly defined for decimal mode, 
-            // so I'm defaulting to not changing their states.
-            // Note: 153 is the BCD form of 99
-            self.assign_carry(high_digit_result > 9);
-            //self.accumulator = if self.carry_flag() { 153 } else { res };
-            self.accumulator = res
+            // // Behaviour for Z, V and N flags is not explicitly defined for decimal mode, 
+            // // so I'm defaulting to not changing their states.
+            // self.assign_carry(carry_out_of_high);
+            // self.accumulator = res
+
+            let mut low = (self.accumulator & 0x0F) + (value & 0x0F) + (self.carry_flag() as u8);   // 1001 + 1111 = 11000(24)
+            // This adjustment skips the A-F hex digits
+            if low > 0x09 {
+                low += 0x06;    // 30 (11110)
+            }
+
+            let mut high = ((self.accumulator >> 4) & 0x0F) + ((value >> 4) & 0x0F) + ((low >> 4) & 0x0F);   // 11001 (25)
+            if high > 0x09 { 
+                high += 0x06;   // 31 (11111)
+            }
+            self.assign_carry(high > 0x09);
+            // Theoretically (apparently) shouldn't need the adjust because the operands *should* 
+            // always be BCD beforehand, but maybe not.
+            self.accumulator = decimal_adjust_value((low & 0x0F) | (high & 0x0F) << 4); //adj(00001110 | 00001111 << 4) = adj(11111110) = adj
         } else {
             let res_with_carry: u16 = (self.accumulator as u16).wrapping_add(value as u16).wrapping_add(self.carry_flag() as u16);
             let res = self.accumulator.wrapping_add(value).wrapping_add(self.carry_flag() as u8);
