@@ -786,8 +786,8 @@ impl CPU6502 {
     fn adc(&mut self, value: u8) -> () {
         if self.decimal_flag() {
             println!("BCD Adding {:#010b} with {:#010b} (carry bit: {})", self.accumulator, value, self.carry_flag());
-            // let acc_adj = decimal_adjust_value(self.accumulator);
-            // let val_adj = decimal_adjust_value(value);
+            let acc_adj = decimal_adjust_value(self.accumulator);
+            let val_adj = decimal_adjust_value(value);
             // let low_digit_result = (acc_adj & 0x0F) + (val_adj & 0x0F) + self.carry_flag() as u8;
             // let carry_out_of_low = low_digit_result > 9;
             // let low_nibble = if carry_out_of_low { low_digit_result + 6 } else { low_digit_result };
@@ -802,13 +802,13 @@ impl CPU6502 {
             // self.assign_carry(carry_out_of_high);
             // self.accumulator = res
 
-            let mut low = (self.accumulator & 0x0F) + (value & 0x0F) + (self.carry_flag() as u8);   // 1001 + 1111 = 11000(24)
+            let mut low = (acc_adj & 0x0F) + (val_adj & 0x0F) + (self.carry_flag() as u8);   // 1001 + 1111 = 11000(24)
             // This adjustment skips the A-F hex digits
             if low > 0x09 {
                 low += 0x06;    // 30 (11110)
             }
 
-            let mut high = ((self.accumulator >> 4) & 0x0F) + ((value >> 4) & 0x0F) + ((low >> 4) & 0x0F);   // 11001 (25)
+            let mut high = ((acc_adj >> 4) & 0x0F) + ((val_adj >> 4) & 0x0F) + ((low >> 4) & 0x0F);   // 11001 (25)
             if high > 0x09 { 
                 high += 0x06;   // 31 (11111)
             }
