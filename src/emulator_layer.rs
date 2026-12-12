@@ -788,34 +788,21 @@ impl CPU6502 {
             println!("BCD Adding {:#010b} with {:#010b} (carry bit: {})", self.accumulator, value, self.carry_flag());
             let acc_adj = decimal_adjust_value(self.accumulator);
             let val_adj = decimal_adjust_value(value);
-            // let low_digit_result = (acc_adj & 0x0F) + (val_adj & 0x0F) + self.carry_flag() as u8;
-            // let carry_out_of_low = low_digit_result > 9;
-            // let low_nibble = if carry_out_of_low { low_digit_result + 6 } else { low_digit_result };
 
-            // let high_digit_result = ((acc_adj >> 4) & 0x0F) + ((val_adj >> 4) & 0x0F) + carry_out_of_low as u8;
-            // let carry_out_of_high = high_digit_result > 9;
-            // let high_nibble = if carry_out_of_high { high_digit_result + 6 } else { high_digit_result };
-            // let res = (low_nibble & 0x0F) | ((high_nibble & 0x0F) << 4);
-
-            // // Behaviour for Z, V and N flags is not explicitly defined for decimal mode, 
-            // // so I'm defaulting to not changing their states.
-            // self.assign_carry(carry_out_of_high);
-            // self.accumulator = res
-
-            let mut low = (acc_adj & 0x0F) + (val_adj & 0x0F) + (self.carry_flag() as u8);   // 1001 + 1111 = 11000(24)
+            let mut low = (acc_adj & 0x0F) + (val_adj & 0x0F) + (self.carry_flag() as u8);  // 00001001 + 00000001 + 1 = 00001011 (11)
             // This adjustment skips the A-F hex digits
             if low > 0x09 {
-                low += 0x06;    // 30 (11110)
+                low += 0x06;    // 00010001 (17)
             }
 
-            let mut high = ((acc_adj >> 4) & 0x0F) + ((val_adj >> 4) & 0x0F) + ((low >> 4) & 0x0F);   // 11001 (25)
+            let mut high = ((acc_adj >> 4) & 0x0F) + ((val_adj >> 4) & 0x0F) + ((low >> 4) & 0x0F); // 00001001 + 0000 + 0001 = 00001010 (10)
             if high > 0x09 { 
-                high += 0x06;   // 31 (11111)
+                high += 0x06;   // 00010000 (16)
             }
-            self.assign_carry(high > 0x09);
+            self.assign_carry(high > 0x09); // true
             // Theoretically (apparently) shouldn't need the adjust because the operands *should* 
             // always be BCD beforehand, but maybe not.
-            self.accumulator = decimal_adjust_value((low & 0x0F) | (high & 0x0F) << 4); //adj(00001110 | 00001111 << 4) = adj(11111110) = adj
+            self.accumulator = decimal_adjust_value((low & 0x0F) | (high & 0x0F) << 4); // adj(00000001) = 1?
         } else {
             let res_with_carry: u16 = (self.accumulator as u16).wrapping_add(value as u16).wrapping_add(self.carry_flag() as u16);
             let res = self.accumulator.wrapping_add(value).wrapping_add(self.carry_flag() as u8);
@@ -1132,8 +1119,29 @@ impl CPU6502 {
     /// 
     /// Sets all the necessary flags; does *not* increment PC.
     fn sbc(&mut self, value: u8) -> () {
-        let ones_comp = !value;
-        self.adc(ones_comp);
+        if !self.decimal_flag() {
+            let ones_comp = !value;
+            self.adc(ones_comp);
+        } else {
+            let borrowing = !self.carry_flag();
+            println!("BCD Subtracting {:#010b} with {:#010b} (borrowing: {})", self.accumulator, value, borrowing);
+            let acc_adj = decimal_adjust_value(self.accumulator);
+            let val_adj = decimal_adjust_value(value);
+            let mut low = (acc_adj & 0x0F) as i16 - (val_adj & 0x0F) as i16 - borrowing as i16;
+            let mut high = (acc_adj >> 4) as i16 - (val_adj >> 4) as i16;
+
+            if low < 0 {
+                low -= 6;
+                high -= 1;
+            }
+
+            self.assign_carry(high >= 0);
+            if high < 0 {
+                high -= 6;
+            }
+            
+            self.accumulator = (((high as u8) & 0x0F) << 4) | ((low as u8) & 0x0F);
+        }
     }
 
     fn sbc_imm(&mut self, execute: bool, disassemble: bool) -> u32 {
