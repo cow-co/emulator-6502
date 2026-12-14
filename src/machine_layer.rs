@@ -1,9 +1,16 @@
 use crate::emulator_layer::CPU6502;
 use std::fs::read;
 
+pub struct DisplayParams {
+    width: u16,
+    height: u16,
+    bits_per_pixel: u8,
+}
+
 pub struct MachineMissileCommand {
     processor: CPU6502,
     rom_end_addr: usize,
+    display_info: DisplayParams,
 }
 
 impl MachineMissileCommand {
@@ -11,6 +18,7 @@ impl MachineMissileCommand {
         Self {
             processor: CPU6502::new(),
             rom_end_addr: 0,
+            display_info: DisplayParams { width: 256, height: 231, bits_per_pixel: 2 }
         }
     }
 
