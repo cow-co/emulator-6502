@@ -56,6 +56,21 @@ impl MachineMissileCommand {
         let third_bit_last_32_lines = self.processor.read_memory_range(0x0200, 0x05FF);
         let main_vram = self.processor.read_memory_range(0x0640, 0x3FFF);
         let palette = self.processor.read_memory_range(0x4B00, 0x4B07);
-        
+        let pixels_per_bit = 4;
+        let mut colours: Vec<MissileCommandDisplayColour> = Vec::new();
+        for byte in main_vram {
+            // Index bits are packed into the bytes like so: ABCDabcd --> 00000Aa0, 00000Bb0, etc
+            for offset in 0..pixels_per_bit {
+                let index: u8 = ((byte >> offset) & 1 << 1) | ((byte >> offset+4) & 1 << 2);
+                let palette_entry = palette[index as usize] & 0b00000111;
+                colours.push(MissileCommandDisplayColour { 
+                    red: (palette_entry >> 2) & 1 > 0, 
+                    green: (palette_entry >> 1) & 1 > 0, 
+                    blue: palette_entry & 1 > 0 
+                });
+            }
+        }
+        colours
+        // TODO If in final 32 lines, add the 3rd bit to the index
     }
 }
