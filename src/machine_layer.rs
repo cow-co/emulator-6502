@@ -6,6 +6,14 @@ pub struct DisplayParams {
     height: u16,
 }
 
+/// Missile command used an RGB colour palette, but only 
+/// one bit per colour channel (R1G1B1).
+pub struct MissileCommandDisplayColour {
+    red: bool,
+    green: bool,
+    blue: bool,
+}
+
 pub struct MachineMissileCommand {
     processor: CPU6502,
     rom_end_addr: usize,
@@ -40,12 +48,14 @@ impl MachineMissileCommand {
     }
 
     /// Returns the pixels in the frame buffer.
+    /// The buffer has dimensions of the display width * display height.
     /// This is a non-trivial endeavour for Missile Command, since the 
     /// VRAM resides in two different parts of memory, and is stored in two different formats!
     /// See https://6502disassembly.com/va-missile-command/MissileCommand.html for further information.
-    pub fn frame_buffer(&self) {
+    pub fn frame_buffer(&self) -> Vec<MissileCommandDisplayColour> {
         let third_bit_last_32_lines = self.processor.read_memory_range(0x0200, 0x05FF);
         let main_vram = self.processor.read_memory_range(0x0640, 0x3FFF);
+        let palette = self.processor.read_memory_range(0x4B00, 0x4B07);
         
     }
 }

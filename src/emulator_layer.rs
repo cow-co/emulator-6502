@@ -583,7 +583,9 @@ impl CPU6502 {
         self.memory[addr as usize]
     }
 
+    /// Reads memory bytes from the given range. The start and end are included.
     pub fn read_memory_range(&self, addr_start: u16, addr_end: u16) -> Vec<u8> {
+        // TODO Test that this includes the addr_end byte.
         self.memory[addr_start as usize..addr_end as usize].to_vec()
     }
 
