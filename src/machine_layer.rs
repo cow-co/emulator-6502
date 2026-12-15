@@ -4,7 +4,6 @@ use std::fs::read;
 pub struct DisplayParams {
     width: u16,
     height: u16,
-    bits_per_pixel: u8,
 }
 
 pub struct MachineMissileCommand {
@@ -18,7 +17,7 @@ impl MachineMissileCommand {
         Self {
             processor: CPU6502::new(),
             rom_end_addr: 0,
-            display_info: DisplayParams { width: 256, height: 231, bits_per_pixel: 2 }
+            display_info: DisplayParams { width: 256, height: 231 }
         }
     }
 
@@ -40,7 +39,13 @@ impl MachineMissileCommand {
         }
     }
 
+    /// Returns the pixels in the frame buffer.
+    /// This is a non-trivial endeavour for Missile Command, since the 
+    /// VRAM resides in two different parts of memory, and is stored in two different formats!
+    /// See https://6502disassembly.com/va-missile-command/MissileCommand.html for further information.
     pub fn frame_buffer(&self) {
+        let third_bit_last_32_lines = self.processor.read_memory_range(0x0200, 0x05FF);
+        let main_vram = self.processor.read_memory_range(0x0640, 0x3FFF);
         
     }
 }

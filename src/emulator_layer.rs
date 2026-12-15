@@ -583,6 +583,10 @@ impl CPU6502 {
         self.memory[addr as usize]
     }
 
+    pub fn read_memory_range(&self, addr_start: u16, addr_end: u16) -> Vec<u8> {
+        self.memory[addr_start as usize..addr_end as usize].to_vec()
+    }
+
     pub fn execution_complete(&self, program_end_addr: usize) -> bool {
         self.execution_complete 
         || self.pc as usize > program_end_addr 
