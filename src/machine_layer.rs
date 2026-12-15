@@ -20,6 +20,56 @@ pub struct MachineMissileCommand {
     display_info: DisplayParams,
 }
 
+/// All the various flags and input values that the game needs
+pub struct MissileCommandInput {
+    coin_right: bool,
+    coin_centre: bool,
+    coin_left: bool,
+    p1_start: bool,
+    p2_start: bool,
+    p2_l_fire: bool,
+    p2_c_fire: bool,
+    p2_r_fire: bool,
+    p1_l_fire: bool,
+    p1_c_fire: bool,
+    p1_r_fire: bool,
+    trackball_pos: u8,
+    vblank_read: bool,
+    self_test: bool,
+    slam: bool,
+    horiz_trackball: bool,
+    vert_trackball: bool,
+    cocktail_cab: bool,
+    bonus_cities: u8,
+    trackball_large_input: bool,
+    bonus_credit: bool,
+    starting_cities: bool,
+    language: , // TODO Enum for this
+    coin_config: u8,
+    coins_per_play: u8,
+}
+
+pub struct AudioChannel {
+    freq: u8,
+    control: u8,
+}
+
+/// Non-graphics output from the game
+pub struct MissileCommandOutput {
+    do_screen_flip: bool,
+    coin_count_left: u8,
+    coin_count_right: u8,
+    coin_count_centre: u8,
+    p1_start_led: bool,
+    p2_start_led: bool,
+    ctrld: bool,
+    audio_1: AudioChannel,
+    audio_2: AudioChannel,
+    audio_3: AudioChannel,
+    audio_4: AudioChannel,
+    audio_control: u8,
+}
+
 impl MachineMissileCommand {
     pub fn new() -> Self {
         Self {
@@ -64,9 +114,9 @@ impl MachineMissileCommand {
                 let index: u8 = ((byte >> offset) & 1 << 1) | ((byte >> offset+4) & 1 << 2);
                 let palette_entry = palette[index as usize] & 0b00000111;
                 colours.push(MissileCommandDisplayColour { 
-                    red: (palette_entry >> 2) & 1 > 0, 
-                    green: (palette_entry >> 1) & 1 > 0, 
-                    blue: palette_entry & 1 > 0 
+                    red: (palette_entry >> 3) & 1 > 0, 
+                    green: (palette_entry >> 2) & 1 > 0, 
+                    blue: (palette_entry >> 1) & 1 > 0 
                 });
             }
         }
