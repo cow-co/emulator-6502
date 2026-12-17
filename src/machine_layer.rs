@@ -1,5 +1,14 @@
 use crate::emulator_layer::CPU6502;
-use std::{fmt, fs::read};
+use std::{fmt, fs::read, io::Error};
+
+#[derive(Debug, Clone)]
+struct InvalidFlagCombinationError;
+
+impl fmt::Display for InvalidFlagCombinationError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "Invalid combination of flags and input data!")
+    }
+}
 
 pub struct DisplayParams {
     width: u16,
@@ -44,8 +53,12 @@ pub struct MissileCommandConfig {
     coins_per_play: u8,
 }
 
-/// All the various flags and input values that the game needs
-pub struct MissileCommandInput {
+pub struct TrackballDisplacement {
+    x: u8,    // Note: must be restricted to 4 bits, otherwise it gets truncated to that width
+    y: u8,    // Note: must be restricted to 4 bits, otherwise it gets truncated to that width
+}
+
+pub struct MissileCommandIN0Switches {
     coin_right: bool,
     coin_centre: bool,
     coin_left: bool,
@@ -54,16 +67,29 @@ pub struct MissileCommandInput {
     p2_l_fire: bool,
     p2_c_fire: bool,
     p2_r_fire: bool,
+}
+
+/// Which option we should be using depends on the value of the CTRLD bit in OUT0
+pub enum MissileCommandIN0 {
+    Trackball(TrackballDisplacement),
+    Switches(MissileCommandIN0Switches),
+}
+
+pub struct MissileCommandIN1 {
     p1_l_fire: bool,
     p1_c_fire: bool,
     p1_r_fire: bool,
-    trackball_pos_x: u8,    // Note: must be restricted to 4 bits, otherwise it gets truncated to that width
-    trackball_pos_y: u8,    // Note: must be restricted to 4 bits, otherwise it gets truncated to that width
     vblank_read: bool,
     self_test: bool,
     slam: bool,
     horiz_trackball: bool,
     vert_trackball: bool,
+}
+
+/// All the various flags and input values that the game needs
+pub struct MissileCommandInput {
+    in0: MissileCommandIN0,
+    in1: MissileCommandIN1,
 }
 
 pub struct AudioChannel {
@@ -87,7 +113,6 @@ pub struct MissileCommandOutput {
     audio_control: u8,
 }
 
-// TODO Chuck a bunch of tests in for these
 impl MachineMissileCommand {
     pub fn new() -> Self {
         Self {
@@ -201,39 +226,49 @@ impl MachineMissileCommand {
 
     /// Deploys the input from the player(s) to the game.
     /// NOTE that this clobbers the OUT0 memory space!
-    pub fn send_input(&mut self, input_data: MissileCommandInput) {
+    pub fn send_input(&mut self, input_data: MissileCommandInput) -> Result<(), InvalidFlagCombinationError> {
         let ctrld = self.processor.read_memory(0x4800);
-        // IN0 parsing
-        // If CTRLD is set, we're reading trackball data, else we're reading buttons
-        if ctrld > 0 {
-            self.processor.write_memory(0x4800, 
-                (input_data.trackball_pos_y & 0x0F) << 4 
-                | (input_data.trackball_pos_x & 0x0F)
-            );
-        } else {
-            self.processor.write_memory(0x4800, 
-                (input_data.coin_right as u8) << 7 
-                | (input_data.coin_centre as u8) << 6
-                | (input_data.coin_left as u8) << 5
-                | (input_data.p1_start as u8) << 4
-                | (input_data.p2_start as u8) << 3
-                | (input_data.p2_l_fire as u8) << 2
-                | (input_data.p2_c_fire as u8) << 1
-                | (input_data.p2_r_fire as u8)
-            );
+        match input_data.in0 {
+            MissileCommandIN0::Trackball(trackball_data) => {
+                if ctrld > 0 {
+                    self.processor.write_memory(0x4800, 
+                        (trackball_data.y & 0x0F) << 4 
+                        | (trackball_data.x & 0x0F)
+                    );
+                } else {
+                    return Err(InvalidFlagCombinationError);
+                }
+            },
+            MissileCommandIN0::Switches(switch_state) => {
+                if ctrld > 0 {
+                    return Err(InvalidFlagCombinationError);
+                } else {
+                    self.processor.write_memory(0x4800, 
+                        (switch_state.coin_right as u8) << 7 
+                        | (switch_state.coin_centre as u8) << 6
+                        | (switch_state.coin_left as u8) << 5
+                        | (switch_state.p1_start as u8) << 4
+                        | (switch_state.p2_start as u8) << 3
+                        | (switch_state.p2_l_fire as u8) << 2
+                        | (switch_state.p2_c_fire as u8) << 1
+                        | (switch_state.p2_r_fire as u8)
+                    );
+                }
+            }
         }
 
         // IN1 parsing
         self.processor.write_memory(0x4900, 
-            (input_data.vblank_read as u8) << 7
-            | (input_data.self_test as u8) << 6
-            | (input_data.slam as u8) << 5
-            | (input_data.horiz_trackball as u8) << 4
-            | (input_data.vert_trackball as u8) << 3
-            | (input_data.p1_l_fire as u8) << 2
-            | (input_data.p1_c_fire as u8) << 1
-            | input_data.p1_r_fire as u8
+            (input_data.in1.vblank_read as u8) << 7
+            | (input_data.in1.self_test as u8) << 6
+            | (input_data.in1.slam as u8) << 5
+            | (input_data.in1.horiz_trackball as u8) << 4
+            | (input_data.in1.vert_trackball as u8) << 3
+            | (input_data.in1.p1_l_fire as u8) << 2
+            | (input_data.in1.p1_c_fire as u8) << 1
+            | input_data.in1.p1_r_fire as u8
         );
+        Ok(())
     }
 }
 
@@ -304,5 +339,93 @@ mod tests {
         machine.load_dip_config(dip_conf_3);
         assert_eq!(0b00100110, machine.processor.read_memory(0x4808));
         assert_eq!(0b00001110, machine.processor.read_memory(0x4A00));
+    }
+
+    #[test]
+    fn correctly_handles_input_data() {
+        let mut machine = MachineMissileCommand::new();
+        machine.processor.write_memory(0x4800, 1);  // Loading "true" into the CTRLD flag
+        assert!(machine.send_input(MissileCommandInput {
+            in0: MissileCommandIN0::Trackball(TrackballDisplacement{
+                x: 2,
+                y: 1,
+            }),
+            in1: MissileCommandIN1 {
+                p1_l_fire: false,
+                p1_c_fire: false,
+                p1_r_fire: false,
+                slam: false,
+                horiz_trackball: false,
+                vert_trackball: false,
+                vblank_read: false,
+                self_test: false,
+            }
+        }).is_ok());
+
+        machine.processor.write_memory(0x4800, 1);  // Loading "true" into the CTRLD flag
+        assert!(machine.send_input(MissileCommandInput {
+            in0: MissileCommandIN0::Switches(MissileCommandIN0Switches{
+                coin_right: true,
+                coin_centre: true,
+                coin_left: true,
+                p1_start: true,
+                p2_start: false,
+                p2_l_fire: true,
+                p2_c_fire: true,
+                p2_r_fire: false,
+            }),
+            in1: MissileCommandIN1 {
+                p1_l_fire: false,
+                p1_c_fire: false,
+                p1_r_fire: false,
+                slam: false,
+                horiz_trackball: false,
+                vert_trackball: false,
+                vblank_read: false,
+                self_test: false,
+            }
+        }).is_err());
+
+        machine.processor.write_memory(0x4800, 0);  // Loading "false" into the CTRLD flag
+        assert!(machine.send_input(MissileCommandInput {
+            in0: MissileCommandIN0::Trackball(TrackballDisplacement{
+                x: 2,
+                y: 1,
+            }),
+            in1: MissileCommandIN1 {
+                p1_l_fire: false,
+                p1_c_fire: false,
+                p1_r_fire: false,
+                slam: false,
+                horiz_trackball: false,
+                vert_trackball: false,
+                vblank_read: false,
+                self_test: false,
+            }
+        }).is_err());
+
+        machine.processor.write_memory(0x4800, 0);  // Loading "false" into the CTRLD flag
+        assert!(machine.send_input(MissileCommandInput {
+            in0: MissileCommandIN0::Switches(MissileCommandIN0Switches{
+                coin_right: true,
+                coin_centre: true,
+                coin_left: true,
+                p1_start: true,
+                p2_start: false,
+                p2_l_fire: true,
+                p2_c_fire: true,
+                p2_r_fire: false,
+            }),
+            in1: MissileCommandIN1 {
+                p1_l_fire: false,
+                p1_c_fire: false,
+                p1_r_fire: false,
+                slam: false,
+                horiz_trackball: false,
+                vert_trackball: false,
+                vblank_read: false,
+                self_test: false,
+            }
+        }).is_ok());
     }
 }
