@@ -1,5 +1,5 @@
 use crate::emulator_layer::CPU6502;
-use std::fs::read;
+use std::{fmt, fs::read};
 
 pub struct DisplayParams {
     width: u16,
@@ -57,7 +57,8 @@ pub struct MissileCommandInput {
     p1_l_fire: bool,
     p1_c_fire: bool,
     p1_r_fire: bool,
-    trackball_pos: u8,
+    trackball_pos_x: u8,    // Note: must be restricted to 4 bits, otherwise it gets truncated to that width
+    trackball_pos_y: u8,    // Note: must be restricted to 4 bits, otherwise it gets truncated to that width
     vblank_read: bool,
     self_test: bool,
     slam: bool,
@@ -73,9 +74,9 @@ pub struct AudioChannel {
 /// Non-graphics output from the game
 pub struct MissileCommandOutput {
     do_screen_flip: bool,   // Note: True if in normal orientation
-    coin_count_left: u8,
-    coin_count_right: u8,
-    coin_count_centre: u8,
+    coin_count_left: bool,
+    coin_count_right: bool,
+    coin_count_centre: bool,
     p1_start_led: bool,
     p2_start_led: bool,
     ctrld: bool,    // This tells the machine whether to read input from the switches/buttons (false) or from the trackball (true)
@@ -113,16 +114,16 @@ impl MachineMissileCommand {
         // Load up R8
         self.processor.write_memory(0x4808, 
             (conf.cocktail_cab as u8) << 7
-            | conf.bonus_cities & 7 << 4
+            | (conf.bonus_cities & 7) << 4
             | (conf.trackball_large_input as u8) << 3
             | (conf.bonus_credit as u8) << 2
-            | (conf.starting_cities & 3) + 4
+            | conf.starting_cities & 3
         );
 
         // Load up R10
-        self.processor.write_memory(0x4808, 
+        self.processor.write_memory(0x4A00, 
             (conf.language as u8 & 3) << 5
-            | conf.coin_config & 7 << 2
+            | (conf.coin_config & 7) << 2
             | conf.coins_per_play & 3
         );
     }
@@ -194,11 +195,114 @@ impl MachineMissileCommand {
                 freq: self.processor.read_memory(0x4006), 
                 control: self.processor.read_memory(0x4007), 
             }, 
-            audio_control: () 
+            audio_control: self.processor.read_memory(0x4008),
         }
     }
 
+    /// Deploys the input from the player(s) to the game.
+    /// NOTE that this clobbers the OUT0 memory space!
     pub fn send_input(&mut self, input_data: MissileCommandInput) {
-        // TODO Fill this out
+        let ctrld = self.processor.read_memory(0x4800);
+        // IN0 parsing
+        // If CTRLD is set, we're reading trackball data, else we're reading buttons
+        if ctrld > 0 {
+            self.processor.write_memory(0x4800, 
+                (input_data.trackball_pos_y & 0x0F) << 4 
+                | (input_data.trackball_pos_x & 0x0F)
+            );
+        } else {
+            self.processor.write_memory(0x4800, 
+                (input_data.coin_right as u8) << 7 
+                | (input_data.coin_centre as u8) << 6
+                | (input_data.coin_left as u8) << 5
+                | (input_data.p1_start as u8) << 4
+                | (input_data.p2_start as u8) << 3
+                | (input_data.p2_l_fire as u8) << 2
+                | (input_data.p2_c_fire as u8) << 1
+                | (input_data.p2_r_fire as u8)
+            );
+        }
+
+        // IN1 parsing
+        self.processor.write_memory(0x4900, 
+            (input_data.vblank_read as u8) << 7
+            | (input_data.self_test as u8) << 6
+            | (input_data.slam as u8) << 5
+            | (input_data.horiz_trackball as u8) << 4
+            | (input_data.vert_trackball as u8) << 3
+            | (input_data.p1_l_fire as u8) << 2
+            | (input_data.p1_c_fire as u8) << 1
+            | input_data.p1_r_fire as u8
+        );
+    }
+}
+
+impl fmt::Debug for MachineMissileCommand {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f,
+            "Processor info: {:?}
+            Display width, height: {}, {}",
+            self.processor,
+            self.display_info.width,
+            self.display_info.height
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn correct_details_on_new() {
+        let new_machine = MachineMissileCommand::new();
+        assert_eq!(new_machine.display_info.height, 231);
+        assert_eq!(new_machine.display_info.width, 256);
+    }
+
+    #[test]
+    fn writes_correct_data_from_dips() {
+        let mut machine = MachineMissileCommand::new();
+        let dip_conf_1 = MissileCommandConfig {
+            cocktail_cab: false,
+            bonus_cities: 0,
+            trackball_large_input: false,
+            bonus_credit: false,
+            starting_cities: 0,
+            language: MissileCommandLanguage::ENGLISH,
+            coin_config: 0,
+            coins_per_play: 0,
+        };
+        machine.load_dip_config(dip_conf_1);
+        assert_eq!(0, machine.processor.read_memory(0x4808));
+        assert_eq!(0, machine.processor.read_memory(0x4A00));
+
+        let dip_conf_2 = MissileCommandConfig {
+            cocktail_cab: true,
+            bonus_cities: 7,
+            trackball_large_input: true,
+            bonus_credit: true,
+            starting_cities: 3,
+            language: MissileCommandLanguage::SPANISH,
+            coin_config: 7,
+            coins_per_play: 3,
+        };
+        machine.load_dip_config(dip_conf_2);
+        assert_eq!(0xFF, machine.processor.read_memory(0x4808));
+        assert_eq!(0x7F, machine.processor.read_memory(0x4A00));
+
+        let dip_conf_3 = MissileCommandConfig {
+            cocktail_cab: false,
+            bonus_cities: 2,
+            trackball_large_input: false,
+            bonus_credit: true,
+            starting_cities: 2,
+            language: MissileCommandLanguage::ENGLISH,
+            coin_config: 3,
+            coins_per_play: 2,
+        };
+        machine.load_dip_config(dip_conf_3);
+        assert_eq!(0b00100110, machine.processor.read_memory(0x4808));
+        assert_eq!(0b00001110, machine.processor.read_memory(0x4A00));
     }
 }
