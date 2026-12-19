@@ -1,4 +1,7 @@
-use crate::{host_layer::RunMode::{FullInputOutput, NoInputOutput}, machine_layer::MachineMissileCommand};
+use crate::{
+    host_layer::RunMode::{FullInputOutput, NoInputOutput},
+    machine_layer::MachineMissileCommand,
+};
 
 #[derive(Debug)]
 #[repr(u8)]
@@ -38,8 +41,7 @@ pub fn run(rom_file: &str, exec_from: u16, run_mode: RunMode, include_disassembl
                 // TODO Play sounds
                 // TODO Get keyboard input
                 // TODO Send input to game
-            },
+            }
         }
-        
     }
 }
