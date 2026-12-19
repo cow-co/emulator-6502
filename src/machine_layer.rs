@@ -1,5 +1,5 @@
 use crate::emulator_layer::CPU6502;
-use std::{fmt, fs::read};
+use std::{fmt, fs::read, time::{Duration, Instant}};
 
 #[derive(Debug, Clone)]
 struct InvalidFlagCombinationError;
@@ -22,12 +22,6 @@ pub struct MissileCommandDisplayColour {
     red: bool,
     green: bool,
     blue: bool,
-}
-
-pub struct MachineMissileCommand {
-    processor: CPU6502,
-    rom_end_addr: usize,
-    display_info: DisplayParams,
 }
 
 pub enum MissileCommandLanguage {
@@ -114,22 +108,33 @@ pub struct MissileCommandOutput {
     audio_control: u8,
 }
 
+pub struct MachineMissileCommand {
+    processor: CPU6502,
+    rom_end_addr: usize,
+    display_info: DisplayParams,
+    cycle_time: Duration,
+    last_cycle: Instant,
+}
+
 impl MachineMissileCommand {
     pub fn new() -> Self {
         Self {
             processor: CPU6502::new(),
             rom_end_addr: 0,
-            display_info: DisplayParams { width: 256, height: 231 }
+            display_info: DisplayParams { width: 256, height: 231 },
+            last_cycle: Instant::now(),
+            cycle_time: Duration::MAX,
         }
     }
 
     /// Loads the given file into memory at the location the machine requires (which is generally machine-dependent)
-    pub fn load_rom(&mut self, rom_file: &str, start_addr: u16) {
+    pub fn load_rom(&mut self, rom_file: &str, start_addr: u16, init_pc: u16) {
         println!("Loading ROM...");
         let bytes = read(rom_file).expect("ROM File could not be read!");
         self.rom_end_addr = self.processor.bulk_write_memory(start_addr, &bytes);
         self.processor.set_execution_address(start_addr);
         println!("{:#06x} bytes of ROM loaded, starting at address {:#06x}...", bytes.len(), start_addr);
+        self.processor.set_execution_address(init_pc);
     }
 
     /// Sets loads the given DIP switch configuration into the appropriate memory space.
@@ -154,13 +159,20 @@ impl MachineMissileCommand {
         );
     }
 
-    pub fn run_machine(&mut self, init_pc: u16, execute_mode: bool, include_disassembly: bool) {
-        println!("File is {} bytes long", self.rom_end_addr);
-        println!("Running processor from {:#06x} until address {:#06x}...", init_pc, self.rom_end_addr);
-        self.processor.set_execution_address(init_pc);
-        while !self.processor.execution_complete(self.rom_end_addr) {
-            self.processor.run_instruction(execute_mode, include_disassembly);
+    /// Runs an iteration of the emulation, keeping the cycle time roughly the same as the real processor.
+    /// Returns whether the program is complete.
+    pub fn run_iteration(&mut self, execute_mode: bool, include_disassembly: bool) -> bool {
+        // Since the 6502 runs at a much lower clock speed than our host processor, we need to throttle our execution 
+        // rate. If we didn't we'd get some weird behaviour!
+        if self.cycle_time.as_micros() > self.processor.micros_per_cycle() as u128 {
+            let cycles_to_catch_up = self.cycle_time.as_micros() / self.processor.micros_per_cycle() as u128;
+            for _ in 0..cycles_to_catch_up {
+                self.processor.run_instruction(execute_mode, include_disassembly);
+            }
         }
+        self.cycle_time = self.last_cycle.elapsed();
+        self.last_cycle = Instant::now();
+        self.processor.execution_complete(self.rom_end_addr)
     }
 
     /// Returns the pixels in the frame buffer.

@@ -550,6 +550,10 @@ impl CPU6502 {
         }
     }
 
+    pub fn micros_per_cycle(&self) -> u8 {
+        self.micros_per_cycle
+    }
+
     /// This is for external code to indirectly set the program counter; intended for use in cases where the 
     /// executable is loaded into memory at a non-zero base address.
     pub fn set_execution_address(&mut self, exec_addr: u16) {
