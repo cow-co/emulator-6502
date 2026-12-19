@@ -1,5 +1,5 @@
 use crate::emulator_layer::CPU6502;
-use std::{fmt, fs::read, io::Error};
+use std::{fmt, fs::read};
 
 #[derive(Debug, Clone)]
 struct InvalidFlagCombinationError;
@@ -17,6 +17,7 @@ pub struct DisplayParams {
 
 /// Missile command used an RGB colour palette, but only 
 /// one bit per colour channel (R1G1B1).
+#[derive(Debug, PartialEq)]
 pub struct MissileCommandDisplayColour {
     red: bool,
     green: bool,
@@ -169,16 +170,44 @@ impl MachineMissileCommand {
     /// See https://6502disassembly.com/va-missile-command/MissileCommand.html for further information.
     /// XXX This maybe should return an iterator instead of a vec, since all we'll be doing is iterating over it. Profile it.
     pub fn frame_buffer(&self) -> Vec<MissileCommandDisplayColour> {
+        // Grab our array slices; references keeps the memory impact relatively small, whilst also allowing us not to 
+        // have to call `read_memory` numerous times later (though those calls would likely be inlined anyway).
         let third_bit_last_32_lines = self.processor.read_memory_range(0x0200, 0x05FF);
         let main_vram = self.processor.read_memory_range(0x0640, 0x3FFF);
         let palette = self.processor.read_memory_range(0x4B00, 0x4B07);
+
         let pixels_per_bit = 4;
+        let pixel_number_last_16 = (self.display_info.height - 16) * self.display_info.width;
+        let pixel_number_last_32 = (self.display_info.height - 32) * self.display_info.width;
         let mut colours: Vec<MissileCommandDisplayColour> = Vec::new();
-        for byte in main_vram {
-            // Index bits are packed into the bytes like so: ABCDabcd --> 00000Aa0, 00000Bb0, etc
-            for offset in 0..pixels_per_bit {
-                let index: u8 = ((byte >> offset) & 1 << 1) | ((byte >> offset+4) & 1 << 2);
-                let palette_entry = palette[index as usize] & 0b00000111;
+
+        for row in 0..self.display_info.height {
+            let lines_from_end = self.display_info.height - row - 1;    // row is zero-based!
+            for col in 0..self.display_info.width {
+                // Index bits are packed into the bytes like so: ABCDabcd --> 00000Aa0, 00000Bb0, etc
+                // with the LSB coming from the `third_bit_last_32_lines` if we're in the final 32 lines
+                let pixel_number = row * self.display_info.width + col;
+                let byte = main_vram[(pixel_number / pixels_per_bit) as usize];
+                let offset = pixel_number % pixels_per_bit;
+                // Note the parenthesising here; without it, the order of operations gets wonky (the shift left gets applied to the 
+                // "& 1" not the "offset & 1")
+                let mut palette_index = (((byte >> offset) & 1) << 1) | (((byte >> offset+4) & 1) << 2);
+
+                // The data for the last 32 lines is arranged slightly annoyingly; first 16 are in even bytes,
+                // last 16 are in the odd bytes. So we need to index into the vec a little weirdly
+                if lines_from_end < 16 {
+                    let byte_number = ((pixel_number - pixel_number_last_16) / 8) * 2 + 1;
+                    let lsb_byte = third_bit_last_32_lines[byte_number as usize];
+                    let offset_in_byte = col % 8;
+                    palette_index |= (lsb_byte >> offset_in_byte) & 1;
+                } else if lines_from_end < 32 {
+                    let byte_number = ((pixel_number - pixel_number_last_32) / 8) * 2;
+                    let lsb_byte = third_bit_last_32_lines[byte_number as usize];
+                    let offset_in_byte = col % 8;
+                    palette_index |= (lsb_byte >> offset_in_byte) & 1;
+                }
+
+                let palette_entry = palette[palette_index as usize] & 0b00001110;
                 colours.push(MissileCommandDisplayColour { 
                     red: (palette_entry >> 3) & 1 > 0, 
                     green: (palette_entry >> 2) & 1 > 0, 
@@ -187,7 +216,6 @@ impl MachineMissileCommand {
             }
         }
         colours
-        // TODO If in final 32 lines, add the 3rd bit to the index
     }
 
     /// Grabs and parses the (non-graphical) output data from the output memory space.
@@ -427,5 +455,31 @@ mod tests {
                 self_test: false,
             }
         }).is_ok());
+    }
+
+    #[test]
+    fn correct_basic_palette_indexing() {
+        let mut machine = MachineMissileCommand::new();
+        // Initialise the colour palette
+        let palette: Vec<u8> = vec![0b00001110, 0b00001000, 0b00001000, 0b00000010, 0b00000010, 0b00000100, 0b00000100];
+        machine.processor.bulk_write_memory(0x4B00, &palette);
+        // Now insert the pixel colour indexes; first pixel on each of the first few rows
+        // Each one indexes a different colour in our palette.
+        // XXX CHECK THESE INDEXES ARE CORRECT
+        machine.processor.write_memory(0x0640, 0b00000000);
+        machine.processor.write_memory(0x0640 + 256/4, 0b00000001);
+        machine.processor.write_memory(0x0640 + 512/4, 0b00010000);
+        machine.processor.write_memory(0x0640 + 768/4, 0b00010001);
+
+        let pixels = machine.frame_buffer();
+        assert_eq!(MissileCommandDisplayColour {red: true, green: true, blue: true}, pixels[0]);
+        assert_eq!(MissileCommandDisplayColour {red: true, green: false, blue: false}, pixels[256]);
+        assert_eq!(MissileCommandDisplayColour {red: false, green: false, blue: true}, pixels[512]);
+        assert_eq!(MissileCommandDisplayColour {red: false, green: true, blue: false}, pixels[768]);
+    }
+
+    #[test]
+    fn correct_palette_indexing_for_last_32_lines() {
+        let mut machine = MachineMissileCommand::new();
     }
 }

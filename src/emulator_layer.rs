@@ -568,12 +568,14 @@ impl CPU6502 {
     }
 
     pub fn bulk_write_memory(&mut self, addr: u16, values: &Vec<u8>) -> usize {
-        let end_addr = addr as usize + values.len();
+        let addr = addr as usize;
+        let end_addr = addr + values.len();
         if end_addr > self.memory.len() {
             panic!("Values would overrun the memory buffer!");
         } else {
-            for a in addr as usize..end_addr {
-                self.memory[a] = values[a];
+            for (a, v) in values.iter().enumerate() {
+                println!("Setting {:#08x} to {}", addr+a, *v);
+                self.memory[addr + a] = *v;
             }
         }
         end_addr
@@ -584,9 +586,9 @@ impl CPU6502 {
     }
 
     /// Reads memory bytes from the given range. The start and end are included.
-    pub fn read_memory_range(&self, addr_start: u16, addr_end: u16) -> Vec<u8> {
-        // TODO Test that this includes the addr_end byte.
-        self.memory[addr_start as usize..addr_end as usize].to_vec()
+    /// XXX Maybe return a reference to the memory slice?
+    pub fn read_memory_range(&self, addr_start: u16, addr_end: u16) -> &[u8] {
+        &self.memory[addr_start as usize..(addr_end as usize+1) ]
     }
 
     pub fn execution_complete(&self, program_end_addr: usize) -> bool {
