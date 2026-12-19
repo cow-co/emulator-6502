@@ -465,21 +465,42 @@ mod tests {
         machine.processor.bulk_write_memory(0x4B00, &palette);
         // Now insert the pixel colour indexes; first pixel on each of the first few rows
         // Each one indexes a different colour in our palette.
-        // XXX CHECK THESE INDEXES ARE CORRECT
         machine.processor.write_memory(0x0640, 0b00000000);
         machine.processor.write_memory(0x0640 + 256/4, 0b00000001);
         machine.processor.write_memory(0x0640 + 512/4, 0b00010000);
-        machine.processor.write_memory(0x0640 + 768/4, 0b00010001);
+        machine.processor.write_memory(0x0640 + 768/4, 0b00010011);
 
         let pixels = machine.frame_buffer();
         assert_eq!(MissileCommandDisplayColour {red: true, green: true, blue: true}, pixels[0]);
         assert_eq!(MissileCommandDisplayColour {red: true, green: false, blue: false}, pixels[256]);
         assert_eq!(MissileCommandDisplayColour {red: false, green: false, blue: true}, pixels[512]);
         assert_eq!(MissileCommandDisplayColour {red: false, green: true, blue: false}, pixels[768]);
+        assert_eq!(MissileCommandDisplayColour {red: true, green: false, blue: false}, pixels[769]);
     }
 
     #[test]
     fn correct_palette_indexing_for_last_32_lines() {
         let mut machine = MachineMissileCommand::new();
+        // Initialise the colour palette
+        let palette: Vec<u8> = vec![0b00001110, 0b00001000, 0b00001000, 0b00001000, 0b00000010, 0b00000100, 0b00000100, 0b00000010];
+        machine.processor.bulk_write_memory(0x4B00, &palette);
+        // Now insert the pixel colour indexes; first pixel on each of the first few rows
+        // Each one indexes a different colour in our palette.
+        machine.processor.write_memory(0x0640 + (256 * 199)/4, 0b00000001);         // 2
+        machine.processor.write_memory(0x0640 + (256 * 199 + 128)/4, 0b00010000);   // 4
+        machine.processor.write_memory(0x0640 + (256 * 215)/4, 0b00010001);         // 6
+        machine.processor.write_memory(0x0640 + (256 * 215 + 128)/4, 0b00000001);   // 2
+
+        // This memory block contains the third-bits of the last 32 lines
+        machine.processor.write_memory(0x0200, 0b00000000); // first one on the 32nd line from the end
+        machine.processor.write_memory(0x0220, 0b00000001); // centre of the 32nd line from the end
+        machine.processor.write_memory(0x0201, 0b00000001); // first one on the 16th line from the end
+        machine.processor.write_memory(0x0221, 0b00000001);  // centre of the 16th line from the end
+
+        let pixels = machine.frame_buffer();
+        assert_eq!(MissileCommandDisplayColour {red: true, green: false, blue: false}, pixels[256 * 199]);
+        assert_eq!(MissileCommandDisplayColour {red: false, green: true, blue: false}, pixels[256 * 199 + 128]);
+        assert_eq!(MissileCommandDisplayColour {red: false, green: false, blue: true}, pixels[256 * 215]);
+        assert_eq!(MissileCommandDisplayColour {red: true, green: false, blue: false}, pixels[256 * 215 + 128]);
     }
 }
