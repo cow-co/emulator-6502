@@ -1,7 +1,6 @@
-use crate::{
-    host_layer::RunMode::{FullInputOutput, NoInputOutput},
-    machine_layer::MachineMissileCommand,
-};
+use raylib::{RaylibHandle, RaylibThread};
+
+use crate::machine_layer::{MachineMissileCommand, MissileCommandConfig, MissileCommandLanguage};
 
 #[derive(Debug)]
 #[repr(u8)]
@@ -24,23 +23,67 @@ impl TryFrom<u8> for RunMode {
     }
 }
 
-pub fn run(rom_file: &str, exec_from: u16, run_mode: RunMode, include_disassembly: bool) {
-    let mut machine = MachineMissileCommand::new();
-    machine.load_rom(rom_file, 0, exec_from);
+pub struct EmulatorHost {
+    rl: RaylibHandle,
+    thread: RaylibThread,
+    machine: MachineMissileCommand,
+    dips: MissileCommandConfig,
+}
 
-    let mut exec_done = false;
-    while !exec_done {
-        match run_mode {
-            RunMode::NoRun => exec_done = machine.run_iteration(false, include_disassembly),
-            RunMode::NoInputOutput => exec_done = machine.run_iteration(true, include_disassembly),
-            RunMode::FullInputOutput => {
-                exec_done = machine.run_iteration(true, include_disassembly)
-                // TODO Get frame buffer
-                // TODO Render
-                // TODO Get audio output
-                // TODO Play sounds
-                // TODO Get keyboard input
-                // TODO Send input to game
+impl EmulatorHost {
+    pub fn new(
+        rom_file: &str,
+        exec_from: u16,
+        run_mode: RunMode,
+        include_disassembly: bool,
+    ) -> Self {
+        let macheen = MachineMissileCommand::new();
+        let (mut rl, thread) = raylib::init()
+            .size(
+                macheen.display_params().width.into(),
+                macheen.display_params().height.into(),
+            )
+            .title("Missile Command")
+            .build();
+        let mut host = Self {
+            machine: MachineMissileCommand::new(),
+            dips: MissileCommandConfig {
+                cocktail_cab: false,
+                bonus_cities: 2,
+                trackball_large_input: false,
+                bonus_credit: false,
+                starting_cities: 3,
+                language: MissileCommandLanguage::ENGLISH,
+                coin_config: 3,
+                coins_per_play: 1,
+            },
+            rl: rl,
+            thread: thread,
+        };
+
+        host.machine.load_rom(rom_file, 0, exec_from);
+        host.machine.load_dip_config(dips);
+        host
+    }
+
+    pub fn run(run_mode: RunMode, include_disassembly: bool) {
+        let mut exec_done = false;
+        while !exec_done {
+            match run_mode {
+                RunMode::NoRun => exec_done = machine.run_iteration(false, include_disassembly),
+                RunMode::NoInputOutput => {
+                    exec_done = machine.run_iteration(true, include_disassembly)
+                }
+                RunMode::FullInputOutput => {
+                    exec_done = machine.run_iteration(true, include_disassembly);
+                    let frame = machine.frame_buffer();
+                    let non_gfx_output = machine.poll_output_data();
+
+                    // TODO Render
+                    // TODO Play sounds
+                    // TODO Get keyboard input
+                    // TODO Send input to game
+                }
             }
         }
     }

@@ -6,7 +6,7 @@ use std::{
 };
 
 #[derive(Debug, Clone)]
-struct InvalidFlagCombinationError;
+pub struct InvalidFlagCombinationError;
 
 impl fmt::Display for InvalidFlagCombinationError {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
@@ -15,8 +15,8 @@ impl fmt::Display for InvalidFlagCombinationError {
 }
 
 pub struct DisplayParams {
-    width: u16,
-    height: u16,
+    pub width: u16,
+    pub height: u16,
 }
 
 /// Missile command used an RGB colour palette, but only
@@ -40,16 +40,16 @@ pub enum MissileCommandLanguage {
 /// RAM.
 pub struct MissileCommandConfig {
     // R8 DIP switch
-    cocktail_cab: bool,
-    bonus_cities: u8,
-    trackball_large_input: bool,
-    bonus_credit: bool,
-    starting_cities: u8,
+    pub cocktail_cab: bool,
+    pub bonus_cities: u8,
+    pub trackball_large_input: bool,
+    pub bonus_credit: bool,
+    pub starting_cities: u8,
 
     // R10 DIP switch
-    language: MissileCommandLanguage,
-    coin_config: u8,
-    coins_per_play: u8,
+    pub language: MissileCommandLanguage,
+    pub coin_config: u8,
+    pub coins_per_play: u8,
 }
 
 pub struct TrackballDisplacement {
@@ -132,6 +132,10 @@ impl MachineMissileCommand {
             last_cycle: Instant::now(),
             cycle_time: Duration::MAX,
         }
+    }
+
+    pub fn display_params(&self) -> DisplayParams {
+        self.display_info
     }
 
     /// Loads the given file into memory at the location the machine requires (which is generally machine-dependent)
