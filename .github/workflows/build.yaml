@@ -1,4 +1,4 @@
-name: CERBERUS CI
+name: 6502/Missile Command Emulator
 
 on:
   pull_request:
@@ -10,6 +10,8 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+
+# TODO Need to install clang etc for raylib
 
 jobs:
   build-backend:

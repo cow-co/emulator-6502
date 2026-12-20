@@ -14,6 +14,7 @@ impl fmt::Display for InvalidFlagCombinationError {
     }
 }
 
+#[derive(Clone, Copy)]
 pub struct DisplayParams {
     pub width: u16,
     pub height: u16,
@@ -23,11 +24,12 @@ pub struct DisplayParams {
 /// one bit per colour channel (R1G1B1).
 #[derive(Debug, PartialEq)]
 pub struct MissileCommandDisplayColour {
-    red: bool,
-    green: bool,
-    blue: bool,
+    pub red: bool,
+    pub green: bool,
+    pub blue: bool,
 }
 
+#[derive(Clone, Copy)]
 pub enum MissileCommandLanguage {
     ENGLISH = 0,
     FRENCH = 1,
@@ -38,6 +40,7 @@ pub enum MissileCommandLanguage {
 /// Represents the settings of the DIP switchs R8 and R10,
 /// which are not "dynamic" inputs as it were, but are still memory-mapped to the
 /// RAM.
+#[derive(Clone, Copy)]
 pub struct MissileCommandConfig {
     // R8 DIP switch
     pub cocktail_cab: bool,
