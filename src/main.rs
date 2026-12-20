@@ -25,10 +25,7 @@ fn main() {
         "Running emulation with ROM file {} from address {} and execute mode set to {:?}, with displaying disassembly set to {:?}...",
         args.file, args.start_from, run_mode, args.include_disassembly
     );
-    host_layer::run(
-        args.file.as_str(),
-        args.start_from,
-        run_mode,
-        args.include_disassembly,
-    );
+    let mut host = host_layer::EmulatorHost::new();
+    host.init(args.file.as_str(), args.start_from);
+    host.run(run_mode, args.include_disassembly);
 }

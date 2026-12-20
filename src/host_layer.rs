@@ -28,24 +28,12 @@ impl TryFrom<u8> for RunMode {
 }
 
 pub struct EmulatorHost {
-    rl: RaylibHandle,
-    thread: RaylibThread,
-    render_image: Option<Image>,
-    render_target: Option<Texture2D>, 
     machine: MachineMissileCommand,
     dips: MissileCommandConfig,
 }
 
 impl EmulatorHost {
     pub fn new() -> Self {
-        let macheen = MachineMissileCommand::new();
-        let (rl, thread) = raylib::init()
-            .size(
-                macheen.display_params().width.into(),
-                macheen.display_params().height.into(),
-            )
-            .title("Missile Command")
-            .build();
         Self {
             machine: MachineMissileCommand::new(),
             dips: MissileCommandConfig {
@@ -58,10 +46,6 @@ impl EmulatorHost {
                 coin_config: 3,
                 coins_per_play: 1,
             },
-            rl: rl,
-            thread: thread,
-            render_image: None,
-            render_target: None,
         }
     }
 
@@ -71,56 +55,65 @@ impl EmulatorHost {
     }
 
     pub fn run(&mut self, run_mode: RunMode, include_disassembly: bool) {
-        let mut exec_done = false;
-        if run_mode == RunMode::FullInputOutput {
-            // By taking the owned image from `GenImageColor()` and passing it to `Image` (via `from_raw()`),
-            // we wrap the freeing of the image buffer from the former, in the Drop trait of the latter. This gives us relative
-            // safety, despite `GenImageColor()` itself being unsafe.
-            self.render_image = Some(unsafe {
-                Image::from_raw(ffi::GenImageColor(
-                    self.machine.display_params().width.into(),
-                    self.machine.display_params().height.into(),
-                    Color::BLACK,
-                ))
-            });
-            self.render_target = Some(self.rl
-                .load_texture_from_image(&self.thread, &self.render_image.unwrap())
-                .unwrap());
-        }
-        while !exec_done && !self.rl.window_should_close() {
-            match run_mode {
-                RunMode::NoRun => {
-                    exec_done = self.machine.run_iteration(false, include_disassembly)
-                }
-                RunMode::NoInputOutput => {
-                    exec_done = self.machine.run_iteration(true, include_disassembly)
-                }
-                RunMode::FullInputOutput => {
-                    exec_done = self.machine.run_iteration(true, include_disassembly);
-                    let frame = self.machine.frame_buffer();
-                    let non_gfx_output = self.machine.poll_output_data();
-                    self.render(&frame)
-
-                    // TODO Play sounds
-                    // TODO Get keyboard input
-                    // TODO Send input to game
-                }
-            }
+        match run_mode {
+            RunMode::NoRun => self.run_simple(false, include_disassembly),
+            RunMode::NoInputOutput => self.run_simple(true, include_disassembly),
+            RunMode::FullInputOutput => self.run_full(include_disassembly),
         }
     }
 
-    fn render(&self, framebuffer: &Vec<MissileCommandDisplayColour>) {
+    fn run_simple(&mut self, execute_mode: bool, include_disassembly: bool) {
+        let mut exec_done = false;
+        while !exec_done {
+            exec_done = self.machine.run_iteration(execute_mode, include_disassembly);
+        }
+    }
+
+    fn run_full(&mut self, include_disassembly: bool) {
+        let (mut rl, thread) = raylib::init()
+            .size(
+                self.machine.display_params().width.into(),
+                self.machine.display_params().height.into(),
+            )
+            .title("Missile Command")
+            .build();
+
+        // By taking the owned image from `GenImageColor()` and passing it to `Image` (via `from_raw()`),
+        // we wrap the freeing of the image buffer from the former, in the Drop trait of the latter. This gives us relative
+        // safety, despite `GenImageColor()` itself being unsafe.
+        let mut render_image = unsafe {
+            Image::from_raw(ffi::GenImageColor(
+                self.machine.display_params().width.into(),
+                self.machine.display_params().height.into(),
+                Color::BLACK,
+            ))
+        };
+        let mut render_texture = rl.load_texture_from_image(&thread, &render_image).unwrap();
+
+        let mut exec_done = false;
+        while !exec_done && !rl.window_should_close() {
+            exec_done = self.machine.run_iteration(true, include_disassembly);
+            let frame = self.machine.frame_buffer();
+            let non_gfx_output = self.machine.poll_output_data();
+            self.render(&frame, &mut rl, &thread, &mut render_image, &mut render_texture);
+        }
+        // TODO Play sounds
+        // TODO Get keyboard input
+        // TODO Send input to game
+    }
+
+    fn render(&self, framebuffer: &Vec<MissileCommandDisplayColour>, rl: &mut RaylibHandle, thread: &RaylibThread, render_img: &mut Image, render_texture: &mut Texture2D) {
         for y in 0..self.machine.display_params().height {
             for x in 0..self.machine.display_params().width {
                 let pixel_index = (self.machine.display_params().width * y + x) as usize;
-                let pix_colour: MissileCommandDisplayColour = framebuffer[pixel_index];
+                let pix_colour = &framebuffer[pixel_index];
                 let rl_colour = Color {
                     r: if pix_colour.red { 255 } else { 0 },
                     g: if pix_colour.green { 255 } else { 0 },
                     b: if pix_colour.blue { 255 } else { 0 },
                     a: 255,
                 };
-                self.render_image.draw_pixel(x, y, rl_colour);
+                render_img.draw_pixel(x.into(), y.into(), rl_colour);
             }
         }
         // SAFETY: screenImage.data points to image_width*image_height*sizeof(Color)=4
@@ -129,15 +122,15 @@ impl EmulatorHost {
         // covering exactly that range and pass it to the safe update_texture wrapper.
         let pixels = unsafe {
             std::slice::from_raw_parts(
-                self.render_image.data() as *const u8,
+                render_img.data() as *const u8,
                 (self.machine.display_params().width * self.machine.display_params().height * 4) as usize,
             )
         };
-        self.render_target.update_texture(pixels).unwrap();
-        self.rl.draw(&self.thread, |handle| {
+        render_texture.update_texture(pixels).unwrap();
+        rl.draw(&thread, |mut handle| {
             handle.clear_background(Color::RAYWHITE);
             handle.draw_texture_ex(
-                &self.render_target,
+                &render_texture,
                 Vector2::new(0.0, 0.0),
                 0.0,
                 2.0,
