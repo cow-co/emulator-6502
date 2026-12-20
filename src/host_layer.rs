@@ -1,4 +1,4 @@
-use raylib::{RaylibHandle, RaylibThread};
+use raylib::{RaylibHandle, RaylibThread, texture::Image};
 
 use crate::machine_layer::{MachineMissileCommand, MissileCommandConfig, MissileCommandLanguage};
 
@@ -68,6 +68,8 @@ impl EmulatorHost {
 
     pub fn run(&mut self, run_mode: RunMode, include_disassembly: bool) {
         let mut exec_done = false;
+        
+        let render_tex = self.rl.load_render_texture(&self.thread, self.machine.display_params().width as u32, self.machine.display_params().height as u32).unwrap();
         while !exec_done && !self.rl.window_should_close() {
             match run_mode {
                 RunMode::NoRun => {
@@ -80,7 +82,7 @@ impl EmulatorHost {
                     exec_done = self.machine.run_iteration(true, include_disassembly);
                     let frame = self.machine.frame_buffer();
                     let non_gfx_output = self.machine.poll_output_data();
-
+                    
                     // TODO Render
                     // TODO Play sounds
                     // TODO Get keyboard input
