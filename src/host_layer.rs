@@ -66,18 +66,20 @@ impl EmulatorHost {
         host
     }
 
-    pub fn run(run_mode: RunMode, include_disassembly: bool) {
+    pub fn run(&mut self, run_mode: RunMode, include_disassembly: bool) {
         let mut exec_done = false;
-        while !exec_done {
+        while !exec_done && !self.rl.window_should_close() {
             match run_mode {
-                RunMode::NoRun => exec_done = machine.run_iteration(false, include_disassembly),
+                RunMode::NoRun => {
+                    exec_done = self.machine.run_iteration(false, include_disassembly)
+                }
                 RunMode::NoInputOutput => {
-                    exec_done = machine.run_iteration(true, include_disassembly)
+                    exec_done = self.machine.run_iteration(true, include_disassembly)
                 }
                 RunMode::FullInputOutput => {
-                    exec_done = machine.run_iteration(true, include_disassembly);
-                    let frame = machine.frame_buffer();
-                    let non_gfx_output = machine.poll_output_data();
+                    exec_done = self.machine.run_iteration(true, include_disassembly);
+                    let frame = self.machine.frame_buffer();
+                    let non_gfx_output = self.machine.poll_output_data();
 
                     // TODO Render
                     // TODO Play sounds

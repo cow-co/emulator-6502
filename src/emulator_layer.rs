@@ -825,12 +825,6 @@ impl CPU6502 {
     /// behaviour is used with the flags, ie. only carry is set/reset.
     fn adc(&mut self, value: Byte) -> () {
         if self.decimal_flag() {
-            println!(
-                "BCD Adding {:#010b} with {:#010b} (carry bit: {})",
-                self.accumulator,
-                value,
-                self.carry_flag()
-            );
             let acc_adj = decimal_adjust_value(self.accumulator);
             let val_adj = decimal_adjust_value(value);
 
@@ -1773,7 +1767,6 @@ impl CPU6502 {
     ///
     /// Sets the necessary flags but does *not* increment PC
     fn cmp(&mut self, value: Byte) {
-        println!("Comparing A = {} with {}", self.accumulator, value);
         let res = self.accumulator.wrapping_sub(value);
         self.assign_zero(res == 0);
         self.assign_negative(res & 128 > 0);
