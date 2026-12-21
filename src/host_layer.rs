@@ -66,7 +66,11 @@ impl EmulatorHost {
         let mut exec_done = false;
         while !exec_done {
             exec_done = self.machine.run_iteration(execute_mode, include_disassembly);
+            if exec_done {
+                println!("EXEC COMPLETE");
+            }
         }
+        println!("Exiting...");
     }
 
     fn run_full(&mut self, include_disassembly: bool) {
@@ -91,6 +95,11 @@ impl EmulatorHost {
         let mut render_texture = rl.load_texture_from_image(&thread, &render_image).unwrap();
 
         let mut exec_done = false;
+        let palette = self.machine.colour_palette();
+        println!("Colour palette starts as: ");
+        for byte in palette {
+            println!("{:010b}", byte);
+        }
         while !exec_done && !rl.window_should_close() {
             exec_done = self.machine.run_iteration(true, include_disassembly);
             let frame = self.machine.frame_buffer();
@@ -108,18 +117,22 @@ impl EmulatorHost {
                 let pixel_index = (self.machine.display_params().width * y + x) as usize;
                 let pix_colour = &framebuffer[pixel_index];
                 let rl_colour = Color {
-                    r: if pix_colour.red { 255 } else { 0 },
-                    g: if pix_colour.green { 255 } else { 0 },
-                    b: if pix_colour.blue { 255 } else { 0 },
+                    //r: if pix_colour.red { 0 } else { 255 },
+                    // g: if pix_colour.green { 0 } else { 255 },
+                    // b: if pix_colour.blue { 0 } else { 255 },
+                    // XXX Just for testing, to check that the pixel buffer renders correctly
+                    r: 255, 
+                    g: 0, 
+                    b: 0, 
                     a: 255,
                 };
-                render_img.draw_pixel(x.into(), y.into(), rl_colour);
+                render_img.draw_pixel(x, y, rl_colour);
             }
         }
-        // SAFETY: screenImage.data points to image_width*image_height*sizeof(Color)=4
-        // bytes that raylib owns (allocated by GenImageColor); UpdateTexture reads the
-        // matching number of bytes for the texture's R8G8B8A8 format. We build a slice
-        // covering exactly that range and pass it to the safe update_texture wrapper.
+        // `render_img.data()` points to `width*height*sizeof(Color)=4` bytes that raylib owns 
+        // (allocated by `GenImageColor()`); `UpdateTexture()` (in the underlying C) reads the
+        // matching number of bytes for the texture's `R8G8B8A8` format. We build a slice
+        // covering exactly that range and pass it to the *safe* `update_texture()` wrapper.
         let pixels = unsafe {
             std::slice::from_raw_parts(
                 render_img.data() as *const u8,
@@ -129,11 +142,10 @@ impl EmulatorHost {
         render_texture.update_texture(pixels).unwrap();
         rl.draw(&thread, |mut handle| {
             handle.clear_background(Color::RAYWHITE);
-            handle.draw_texture_ex(
+            handle.draw_texture(
                 &render_texture,
-                Vector2::new(0.0, 0.0),
-                0.0,
-                2.0,
+                0,
+                0,
                 Color::WHITE,
             )
         });

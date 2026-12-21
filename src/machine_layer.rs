@@ -1,4 +1,4 @@
-use crate::emulator_layer::CPU6502;
+use crate::emulator_layer::{Byte, CPU6502};
 use std::{
     fmt,
     fs::read,
@@ -16,8 +16,8 @@ impl fmt::Display for InvalidFlagCombinationError {
 
 #[derive(Clone, Copy)]
 pub struct DisplayParams {
-    pub width: u16,
-    pub height: u16,
+    pub width: i32,
+    pub height: i32,
 }
 
 /// Missile command used an RGB colour palette, but only
@@ -51,7 +51,7 @@ pub struct MissileCommandConfig {
 
     // R10 DIP switch
     pub language: MissileCommandLanguage,
-    pub coin_config: u8,
+    pub coin_config: Byte,
     pub coins_per_play: u8,
 }
 
@@ -119,8 +119,10 @@ pub struct MachineMissileCommand {
     processor: CPU6502,
     rom_end_addr: usize,
     display_info: DisplayParams,
-    cycle_time: Duration,
-    last_cycle: Instant,
+    last_cycle: Option<Instant>,
+    next_int: Instant,
+    interrupt_interval: Duration,
+    irq_counter: u8,    // Used to check if an interrupt should be a VBlank interrupt
 }
 
 impl MachineMissileCommand {
@@ -132,8 +134,9 @@ impl MachineMissileCommand {
                 width: 256,
                 height: 231,
             },
-            last_cycle: Instant::now(),
-            cycle_time: Duration::MAX,
+            last_cycle: None,
+            next_int: Instant::now(),
+            interrupt_interval: Duration::from_micros(1_000_000 / 240),
         }
     }
 
@@ -163,36 +166,56 @@ impl MachineMissileCommand {
         // Load up R8
         self.processor.write_memory(
             0x4808,
-            (conf.cocktail_cab as u8) << 7
+            (conf.cocktail_cab as Byte) << 7
                 | (conf.bonus_cities & 7) << 4
-                | (conf.trackball_large_input as u8) << 3
-                | (conf.bonus_credit as u8) << 2
+                | (conf.trackball_large_input as Byte) << 3
+                | (conf.bonus_credit as Byte) << 2
                 | conf.starting_cities & 3,
         );
 
         // Load up R10
         self.processor.write_memory(
             0x4A00,
-            (conf.language as u8 & 3) << 5 | (conf.coin_config & 7) << 2 | conf.coins_per_play & 3,
+            (conf.language as Byte & 3) << 5 | (conf.coin_config & 7) << 2 | conf.coins_per_play & 3,
         );
     }
 
     /// Runs an iteration of the emulation, keeping the cycle time roughly the same as the real processor.
     /// Returns whether the program is complete.
     pub fn run_iteration(&mut self, execute_mode: bool, include_disassembly: bool) -> bool {
-        // Since the 6502 runs at a much lower clock speed than our host processor, we need to throttle our execution
-        // rate. If we didn't we'd get some weird behaviour!
-        if self.cycle_time.as_micros() > self.processor.micros_per_cycle() as u128 {
-            let cycles_to_catch_up =
-                self.cycle_time.as_micros() / self.processor.micros_per_cycle() as u128;
-            for _ in 0..cycles_to_catch_up {
-                self.processor
-                    .run_instruction(execute_mode, include_disassembly);
+        let now = Instant::now();
+        if self.last_cycle == None {
+            self.last_cycle = Some(now);
+            self.next_int = self.last_cycle.unwrap().checked_add(self.interrupt_interval).expect("Could not add the cycle durations!");
+        }
+
+        if now > self.next_int {
+            self.irq_counter = self.irq_counter.wrapping_add(1);
+            // Every fourth interrupt is a VBlank, the rest are not
+            if self.irq_counter % 4 == 0 {
+                // TODO Trigger the interrupts (call to a method on the Emulator layer struct)
+            } else {
+                // TODO Trigger the interrupts (call to a method on the Emulator layer struct)
             }
         }
-        self.cycle_time = self.last_cycle.elapsed();
-        self.last_cycle = Instant::now();
-        self.processor.execution_complete(self.rom_end_addr)
+
+        // We are OK with using just `unwrap()` here because `last_cycle` will only be `None`
+        // on the first iteration, and even then will be made into `Some` before this code is hit.
+        // If this is not the case, then we _want_ to panic.
+        let time_since_last_op = now.duration_since(self.last_cycle.unwrap());
+        let cycles_to_catch_up = time_since_last_op.as_micros() / self.processor.micros_per_cycle() as u128;
+        let mut cycles = 0;
+
+        // Since the 6502 runs at a much lower clock speed than our host processor, we need to throttle our execution
+        // rate. If we didn't we'd get some weird behaviour!
+        while cycles < cycles_to_catch_up {
+            cycles += self.processor.run_instruction(execute_mode, include_disassembly) as u128;
+            if self.processor.execution_complete(self.rom_end_addr) {
+                return true
+            }
+            self.last_cycle = Some(now);
+        }
+        false
     }
 
     /// Returns the pixels in the frame buffer.
@@ -309,14 +332,14 @@ impl MachineMissileCommand {
                 } else {
                     self.processor.write_memory(
                         0x4800,
-                        (switch_state.coin_right as u8) << 7
-                            | (switch_state.coin_centre as u8) << 6
-                            | (switch_state.coin_left as u8) << 5
-                            | (switch_state.p1_start as u8) << 4
-                            | (switch_state.p2_start as u8) << 3
-                            | (switch_state.p2_l_fire as u8) << 2
-                            | (switch_state.p2_c_fire as u8) << 1
-                            | (switch_state.p2_r_fire as u8),
+                        (switch_state.coin_right as Byte) << 7
+                            | (switch_state.coin_centre as Byte) << 6
+                            | (switch_state.coin_left as Byte) << 5
+                            | (switch_state.p1_start as Byte) << 4
+                            | (switch_state.p2_start as Byte) << 3
+                            | (switch_state.p2_l_fire as Byte) << 2
+                            | (switch_state.p2_c_fire as Byte) << 1
+                            | (switch_state.p2_r_fire as Byte),
                     );
                 }
             }
@@ -325,16 +348,21 @@ impl MachineMissileCommand {
         // IN1 parsing
         self.processor.write_memory(
             0x4900,
-            (input_data.in1.vblank_read as u8) << 7
-                | (input_data.in1.self_test as u8) << 6
-                | (input_data.in1.slam as u8) << 5
-                | (input_data.in1.horiz_trackball as u8) << 4
-                | (input_data.in1.vert_trackball as u8) << 3
-                | (input_data.in1.p1_l_fire as u8) << 2
-                | (input_data.in1.p1_c_fire as u8) << 1
-                | input_data.in1.p1_r_fire as u8,
+            (input_data.in1.vblank_read as Byte) << 7
+                | (input_data.in1.self_test as Byte) << 6
+                | (input_data.in1.slam as Byte) << 5
+                | (input_data.in1.horiz_trackball as Byte) << 4
+                | (input_data.in1.vert_trackball as Byte) << 3
+                | (input_data.in1.p1_l_fire as Byte) << 2
+                | (input_data.in1.p1_c_fire as Byte) << 1
+                | input_data.in1.p1_r_fire as Byte,
         );
         Ok(())
+    }
+
+    /// Intended for debug purposes, returns the raw content of the 8-byte colour palette
+    pub fn colour_palette(&self) -> &[Byte] {
+        self.processor.read_memory_range(0x4B00, 0x4B07)
     }
 }
 
@@ -508,7 +536,7 @@ mod tests {
     fn correct_basic_palette_indexing() {
         let mut machine = MachineMissileCommand::new();
         // Initialise the colour palette
-        let palette: Vec<u8> = vec![
+        let palette: Vec<Byte> = vec![
             0b00001110, 0b00001000, 0b00001000, 0b00000010, 0b00000010, 0b00000100, 0b00000100,
         ];
         machine.processor.bulk_write_memory(0x4B00, &palette);
@@ -566,7 +594,7 @@ mod tests {
     fn correct_palette_indexing_for_last_32_lines() {
         let mut machine = MachineMissileCommand::new();
         // Initialise the colour palette
-        let palette: Vec<u8> = vec![
+        let palette: Vec<Byte> = vec![
             0b00001110, 0b00001000, 0b00001000, 0b00001000, 0b00000010, 0b00000100, 0b00000100,
             0b00000010,
         ];

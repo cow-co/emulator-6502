@@ -1,8 +1,8 @@
 use std::fmt;
 
 // These type aliases allow us to be more explicit about our intent.
-type Byte = u8;
-type Address = u16;
+pub type Byte = u8;
+pub type Address = u16;
 
 pub struct CPU6502 {
     accumulator: Byte,
@@ -565,9 +565,9 @@ impl CPU6502 {
         self.execution_start = exec_addr;
     }
 
-    pub fn run_instruction(&mut self, execute_mode: bool, include_disassembly: bool) {
+    pub fn run_instruction(&mut self, execute_mode: bool, include_disassembly: bool) -> u32 {
         let instr_byte = self.memory[self.pc as usize];
-        (self.instructions[instr_byte as usize])(self, execute_mode, include_disassembly);
+        (self.instructions[instr_byte as usize])(self, execute_mode, include_disassembly)
     }
 
     /// Making a function for this allows us to control access to memory (to implement things like actual read-only memory sections)
@@ -582,7 +582,6 @@ impl CPU6502 {
             panic!("Values would overrun the memory buffer!");
         } else {
             for (a, v) in values.iter().enumerate() {
-                println!("Setting {:#08x} to {}", addr + a, *v);
                 self.memory[addr + a] = *v;
             }
         }
@@ -1175,10 +1174,6 @@ impl CPU6502 {
             self.adc(ones_comp);
         } else {
             let borrowing = !self.carry_flag();
-            println!(
-                "BCD Subtracting {:#010b} with {:#010b} (borrowing: {})",
-                self.accumulator, value, borrowing
-            );
             let acc_adj = decimal_adjust_value(self.accumulator);
             let val_adj = decimal_adjust_value(value);
             let mut low = (acc_adj & 0x0F) as i16 - (val_adj & 0x0F) as i16 - borrowing as i16;
