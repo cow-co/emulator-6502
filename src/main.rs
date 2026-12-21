@@ -26,6 +26,6 @@ fn main() {
         args.file, args.start_from, run_mode, args.include_disassembly
     );
     let mut host = host_layer::EmulatorHost::new();
-    host.init(args.file.as_str(), args.start_from);
+    host.init(args.file.as_str(), args.start_from); // NOTE: Missile command START is at 0x5001
     host.run(run_mode, args.include_disassembly);
 }

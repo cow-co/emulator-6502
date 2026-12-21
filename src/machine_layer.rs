@@ -137,6 +137,7 @@ impl MachineMissileCommand {
             last_cycle: None,
             next_int: Instant::now(),
             interrupt_interval: Duration::from_micros(1_000_000 / 240),
+            irq_counter: 0,
         }
     }
 
@@ -182,6 +183,7 @@ impl MachineMissileCommand {
 
     /// Runs an iteration of the emulation, keeping the cycle time roughly the same as the real processor.
     /// Returns whether the program is complete.
+    /// NOTE IRQ routine at 0x7B2A, and RESET routine at 0x7B4B
     pub fn run_iteration(&mut self, execute_mode: bool, include_disassembly: bool) -> bool {
         let now = Instant::now();
         if self.last_cycle == None {
@@ -193,9 +195,9 @@ impl MachineMissileCommand {
             self.irq_counter = self.irq_counter.wrapping_add(1);
             // Every fourth interrupt is a VBlank, the rest are not
             if self.irq_counter % 4 == 0 {
-                // TODO Trigger the interrupts (call to a method on the Emulator layer struct)
+                // TODO Trigger the interrupts (call to a method on the Emulator layer struct) - IRQ handler is at address 0x7B2A
             } else {
-                // TODO Trigger the interrupts (call to a method on the Emulator layer struct)
+                // TODO Trigger the interrupts (call to a method on the Emulator layer struct) - IRQ handler is at address 0x7B2A
             }
         }
 
