@@ -1,18 +1,11 @@
-use crate::cpu_layer::{Byte, CPU6502};
+use crate::cpu_layer::{Address, Byte, CPU6502};
 use std::{
     fmt,
     fs::read,
-    time::{Duration, Instant},
 };
 
-#[derive(Debug, Clone)]
-pub struct InvalidFlagCombinationError;
 
-impl fmt::Display for InvalidFlagCombinationError {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "Invalid combination of flags and input data!")
-    }
-}
+// TODO Potentially pull out the bus, display, lang, etc stuff out into a submodule of the machine_layer module.
 
 #[derive(Clone, Copy)]
 pub struct DisplayParams {
@@ -37,16 +30,46 @@ pub enum MissileCommandLanguage {
     SPANISH = 3,
 }
 
-// XXX May get a circular import issue out of this!
-#[derive(Clone, Copy)]
-pub struct Bus {
-    
-}
-
 #[derive(Clone, Copy, PartialEq)]
 pub struct TrackballDisplacement {
     x: u8, // Note: must be restricted to 4 bits, otherwise it gets truncated to that width
     y: u8, // Note: must be restricted to 4 bits, otherwise it gets truncated to that width
+}
+
+#[derive(Clone, Copy)]
+pub struct Bus {
+    memory: [Byte; 65536], // The 650X series can address 65K of memory
+}
+
+impl Bus {
+    pub fn new() -> Self {
+        Self {
+            memory: [0; 65536],
+        }
+    }
+
+    pub fn bulk_write_memory(&mut self, addr: Address, values: &Vec<Byte>) -> usize {
+        let addr = addr as usize;
+        let end_addr = addr + values.len();
+        if end_addr > self.memory.len() {
+            panic!("Values would overrun the memory buffer!");
+        } else {
+            for (a, v) in values.iter().enumerate() {
+                self.memory[addr + a] = *v;
+            }
+        }
+        end_addr
+    }
+
+    pub fn read_memory(&self, addr: Address) -> Byte {
+        self.memory[addr as usize]
+    }
+
+    /// Reads memory bytes from the given range. The start and end are included.
+    /// XXX Maybe return a reference to the memory slice?
+    pub fn read_memory_range(&self, addr_start: Address, addr_end: Address) -> &[Byte] {
+        &self.memory[addr_start as usize..(addr_end as usize + 1)]
+    }
 }
 
 pub struct MachineMissileCommand {
@@ -54,6 +77,7 @@ pub struct MachineMissileCommand {
     rom_end_addr: usize,
     display_info: DisplayParams,
     bus: Bus,
+    micros_per_cycle: u8,
 }
 
 impl MachineMissileCommand {
@@ -65,7 +89,8 @@ impl MachineMissileCommand {
                 width: 256,
                 height: 231,
             },
-            bus: Bus {  },
+            bus: Bus::new(),
+            micros_per_cycle: 1 / 1_250_000,    // Missile Command CPU was clocked to 1.25MHz
         }
     }
 

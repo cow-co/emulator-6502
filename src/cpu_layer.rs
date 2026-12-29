@@ -1,4 +1,5 @@
 use std::fmt;
+use crate::machine_layer::Bus;
 
 // These type aliases allow us to be more explicit about our intent.
 pub type Byte = u8;
@@ -12,14 +13,10 @@ pub struct CPU6502 {
     idx_y: Byte, // Index Y register for indirect addressing
     pc: Address, // Program counter; strictly, this was actually formed from two 8-bit registers (PCH and PCL)
 
-    memory: [Byte; 65536], // The 650X series can address 65K of memory
     execution_complete: bool,
     execution_start: Address,
-
-    // Various constants for the processor
-    micros_per_cycle: u8,
     // Returning the number of "cycles" taken to execute the operation
-    instructions: [fn(&mut CPU6502, bool, bool) -> u32; 256],
+    instructions: [fn(&mut CPU6502, &mut Bus, bool, bool) -> u32; 256],
 }
 
 impl CPU6502 {
@@ -34,10 +31,8 @@ impl CPU6502 {
             idx_x: 0,
             idx_y: 0,
             pc: 0,
-            memory: [0; 65536],
             execution_complete: false,
             execution_start: 0,
-            micros_per_cycle: 1, // The baseline 6502 was a 1 MHz processor
             instructions: [
                 CPU6502::brk,
                 // 0x01
@@ -554,10 +549,6 @@ impl CPU6502 {
         }
     }
 
-    pub fn micros_per_cycle(&self) -> u8 {
-        self.micros_per_cycle
-    }
-
     /// This is for external code to indirectly set the program counter; intended for use in cases where the
     /// executable is loaded into memory at a non-zero base address.
     pub fn set_execution_address(&mut self, exec_addr: Address) {
@@ -565,58 +556,30 @@ impl CPU6502 {
         self.execution_start = exec_addr;
     }
 
-    pub fn run_instruction(&mut self, execute_mode: bool, include_disassembly: bool) -> u32 {
-        let instr_byte = self.memory[self.pc as usize];
-        (self.instructions[instr_byte as usize])(self, execute_mode, include_disassembly)
-    }
-
-    /// Making a function for this allows us to control access to memory (to implement things like actual read-only memory sections)
-    pub fn write_memory(&mut self, addr: Address, value: Byte) {
-        self.memory[addr as usize] = value;
-    }
-
-    pub fn bulk_write_memory(&mut self, addr: Address, values: &Vec<Byte>) -> usize {
-        let addr = addr as usize;
-        let end_addr = addr + values.len();
-        if end_addr > self.memory.len() {
-            panic!("Values would overrun the memory buffer!");
-        } else {
-            for (a, v) in values.iter().enumerate() {
-                self.memory[addr + a] = *v;
-            }
-        }
-        end_addr
-    }
-
-    pub fn read_memory(&self, addr: Address) -> Byte {
-        self.memory[addr as usize]
-    }
-
-    /// Reads memory bytes from the given range. The start and end are included.
-    /// XXX Maybe return a reference to the memory slice?
-    pub fn read_memory_range(&self, addr_start: Address, addr_end: Address) -> &[Byte] {
-        &self.memory[addr_start as usize..(addr_end as usize + 1)]
+    pub fn run_instruction(&mut self, bus: &mut Bus, execute_mode: bool, include_disassembly: bool) -> u32 {
+        let instr_byte = bus.read_memory(self.pc);
+        (self.instructions[instr_byte as usize])(self, bus, execute_mode, include_disassembly)
     }
 
     pub fn execution_complete(&self, program_end_addr: usize) -> bool {
         self.execution_complete
             || self.pc as usize > program_end_addr
-            || self.pc as usize >= self.memory.len()
+            || self.pc as usize >= 65535
     }
 
     /// For use with the X register
-    fn get_indexed_indirect_addr(&self, addr: Byte) -> Address {
+    fn get_indexed_indirect_addr(&self, bus: &Bus, addr: Byte) -> Address {
         let indexed = addr.wrapping_add(self.idx_x);
-        let effective_low = self.read_memory(indexed as Address);
-        let effective_high = self.read_memory((indexed + 1) as Address);
+        let effective_low = bus.read_memory(indexed as Address);
+        let effective_high = bus.read_memory((indexed + 1) as Address);
         double_byte_from_two_single_bytes(effective_low, effective_high)
     }
 
     /// For use with the Y register
     /// Returns the indexed address and whether a page boundary was crossed
-    fn get_indirect_indexed_addr(&self, addr: Byte) -> (Address, bool) {
-        let effective_low = self.read_memory(addr as Address);
-        let effective_high = self.read_memory((addr + 1) as Address);
+    fn get_indirect_indexed_addr(&self, bus: &Bus, addr: Byte) -> (Address, bool) {
+        let effective_low = bus.read_memory(addr as Address);
+        let effective_high = bus.read_memory((addr + 1) as Address);
         let effective = double_byte_from_two_single_bytes(effective_low, effective_high);
         let indexed = effective.wrapping_add(self.idx_y as Address);
         let crossed = ((indexed & 0xFF00) >> 8) as Byte == effective_high;
@@ -624,21 +587,21 @@ impl CPU6502 {
     }
 
     /// For use with the X register
-    fn get_indexed_indirect_value(&self, addr: Byte) -> Byte {
-        self.read_memory(self.get_indexed_indirect_addr(addr))
+    fn get_indexed_indirect_value(&self, bus: &Bus, addr: Byte) -> Byte {
+        bus.read_memory(self.get_indexed_indirect_addr(bus, addr))
     }
 
     /// For use with the Y register
     /// Returns the value, and whether we crossed a page boundary to get the address.
     /// These page crossings don't affect indirections using the X register, hence why
     /// `get_indexed_indirect_value()` does not return this tuple also.
-    fn get_indirect_indexed_value(&self, addr: Byte) -> (Byte, bool) {
-        let (indexed, crossed) = self.get_indirect_indexed_addr(addr);
-        (self.read_memory(indexed), crossed)
+    fn get_indirect_indexed_value(&self, bus: &Bus, addr: Byte) -> (Byte, bool) {
+        let (indexed, crossed) = self.get_indirect_indexed_addr(bus, addr);
+        (bus.read_memory(indexed), crossed)
     }
 
     fn inc_pc(&mut self, amount: Address) {
-        if self.pc as usize + amount as usize >= self.memory.len() {
+        if self.pc as usize + amount as usize >= 65535 {
             self.execution_complete = true;
             println!("Exec complete!");
         }
@@ -738,7 +701,7 @@ impl CPU6502 {
 
     // Flag interactions
 
-    fn clc(&mut self, execute: bool, disassemble: bool) -> u32 {
+    fn clc(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} CLC", self.pc);
         }
@@ -749,7 +712,7 @@ impl CPU6502 {
         2
     }
 
-    fn sec(&mut self, execute: bool, disassemble: bool) -> u32 {
+    fn sec(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} SEC", self.pc);
         }
@@ -760,7 +723,7 @@ impl CPU6502 {
         2
     }
 
-    fn cld(&mut self, execute: bool, disassemble: bool) -> u32 {
+    fn cld(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} CLD", self.pc);
         }
@@ -771,7 +734,7 @@ impl CPU6502 {
         2
     }
 
-    fn sed(&mut self, execute: bool, disassemble: bool) -> u32 {
+    fn sed(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} SED", self.pc);
         }
@@ -782,7 +745,7 @@ impl CPU6502 {
         2
     }
 
-    fn cli(&mut self, execute: bool, disassemble: bool) -> u32 {
+    fn cli(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} CLI", self.pc);
         }
@@ -793,7 +756,7 @@ impl CPU6502 {
         2
     }
 
-    fn sei(&mut self, execute: bool, disassemble: bool) -> u32 {
+    fn sei(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} SEI", self.pc);
         }
@@ -804,7 +767,7 @@ impl CPU6502 {
         2
     }
 
-    fn clv(&mut self, execute: bool, disassemble: bool) -> u32 {
+    fn clv(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} CLV", self.pc);
         }
@@ -862,8 +825,8 @@ impl CPU6502 {
         }
     }
 
-    fn adc_imm(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let imm = self.read_memory(self.pc + 1);
+    fn adc_imm(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let imm = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} ADC #{:#04x}", self.pc, imm);
         }
@@ -874,58 +837,58 @@ impl CPU6502 {
         2
     }
 
-    fn adc_zero_page(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn adc_zero_page(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} ADC ${:#04x}", self.pc, addr);
         }
         if execute {
-            let val = self.read_memory(addr as Address);
+            let val = bus.read_memory(addr as Address);
             self.adc(val);
         }
         self.inc_pc(2);
         3
     }
 
-    fn adc_zero_page_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn adc_zero_page_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} ADC ${}, X", self.pc, addr);
         }
         if execute {
             // ZP addressing wraps because it can only address page zero (per the name) rather than carrying to the next page.
-            let val = self.read_memory((addr.wrapping_add(self.idx_x)) as Address);
+            let val = bus.read_memory((addr.wrapping_add(self.idx_x)) as Address);
             self.adc(val);
         }
         self.inc_pc(2);
         4
     }
 
-    fn adc_absolute(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn adc_absolute(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
             println!("{:#06x} ADC ${:#04x}", self.pc, addr);
         }
         if execute {
-            let val = self.read_memory(addr);
+            let val = bus.read_memory(addr);
             self.adc(val);
         }
         self.inc_pc(3);
         4
     }
 
-    fn adc_absolute_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn adc_absolute_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         let indexed = addr + self.idx_x as Address;
         if disassemble {
             println!("{:#06x} ADC ${}, X", self.pc, addr);
         }
         if execute {
-            let val = self.read_memory(indexed);
+            let val = bus.read_memory(indexed);
             self.adc(val);
         }
         self.inc_pc(3);
@@ -936,16 +899,16 @@ impl CPU6502 {
         }
     }
 
-    fn adc_absolute_y(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn adc_absolute_y(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         let indexed = addr + self.idx_y as Address;
         if disassemble {
             println!("{:#06x} ADC ${}, Y", self.pc, addr);
         }
         if execute {
-            let val = self.read_memory(indexed);
+            let val = bus.read_memory(indexed);
             self.adc(val);
         }
         self.inc_pc(3);
@@ -956,8 +919,8 @@ impl CPU6502 {
         }
     }
 
-    fn adc_indirect_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn adc_indirect_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} ADC (${:#04X}, X)", self.pc, addr);
         }
@@ -968,8 +931,8 @@ impl CPU6502 {
         6
     }
 
-    fn adc_indirect_y(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn adc_indirect_y(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         let mut cycles = 5;
         if disassemble {
             println!("{:#06x} ADC (${:#04X}), Y", self.pc, addr);
@@ -988,14 +951,14 @@ impl CPU6502 {
     /// Sets the necessary flags but does *not* increment PC
     fn dec(&mut self, addr: Address) -> () {
         // XXX Assign carry?
-        let res = self.read_memory(addr).wrapping_sub(1);
+        let res = bus.read_memory(addr).wrapping_sub(1);
         self.write_memory(addr, res);
         self.assign_negative(res & 128 > 0);
         self.assign_zero(res == 0);
     }
 
-    fn dec_zero_page(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr: Byte = self.read_memory(self.pc + 1);
+    fn dec_zero_page(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr: Byte = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} DEC ${:#04x}", self.pc, addr);
         }
@@ -1006,8 +969,8 @@ impl CPU6502 {
         5
     }
 
-    fn dec_zero_page_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr: Byte = self.read_memory(self.pc + 1);
+    fn dec_zero_page_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr: Byte = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} DEC ${}, X", self.pc, addr);
         }
@@ -1020,9 +983,9 @@ impl CPU6502 {
         6
     }
 
-    fn dec_absolute(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn dec_absolute(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
             println!("{:#06x} DEC ${:#04x}", self.pc, addr);
@@ -1034,9 +997,9 @@ impl CPU6502 {
         6
     }
 
-    fn dec_absolute_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn dec_absolute_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
             println!("{:#06x} DEC ${}, X", self.pc, addr);
@@ -1048,7 +1011,7 @@ impl CPU6502 {
         7
     }
 
-    fn dex(&mut self, execute: bool, disassemble: bool) -> u32 {
+    fn dex(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} DEX", self.pc);
         }
@@ -1061,7 +1024,7 @@ impl CPU6502 {
         2
     }
 
-    fn dey(&mut self, execute: bool, disassemble: bool) -> u32 {
+    fn dey(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} DEY", self.pc);
         }
@@ -1079,14 +1042,14 @@ impl CPU6502 {
     /// Sets the necessary flags but does *not* increment PC
     fn inc(&mut self, addr: Address) -> () {
         // XXX Do we need to set Carry?
-        let res = self.read_memory(addr).wrapping_add(1);
+        let res = bus.read_memory(addr).wrapping_add(1);
         self.write_memory(addr, res);
         self.assign_negative(res & 128 > 0);
         self.assign_zero(res == 0);
     }
 
-    fn inc_zero_page(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr: Byte = self.read_memory(self.pc + 1);
+    fn inc_zero_page(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr: Byte = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} INC ${:#04x}", self.pc, addr);
         }
@@ -1097,8 +1060,8 @@ impl CPU6502 {
         5
     }
 
-    fn inc_zero_page_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr: Byte = self.read_memory(self.pc + 1);
+    fn inc_zero_page_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr: Byte = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} INC ${}, X", self.pc, addr);
         }
@@ -1111,9 +1074,9 @@ impl CPU6502 {
         6
     }
 
-    fn inc_absolute(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn inc_absolute(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
             println!("{:#06x} INC ${:#04x}", self.pc, addr);
@@ -1125,9 +1088,9 @@ impl CPU6502 {
         6
     }
 
-    fn inc_absolute_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn inc_absolute_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
             println!("{:#06x} INC ${}, X", self.pc, addr);
@@ -1139,7 +1102,7 @@ impl CPU6502 {
         7
     }
 
-    fn inx(&mut self, execute: bool, disassemble: bool) -> u32 {
+    fn inx(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} INX", self.pc);
         }
@@ -1152,7 +1115,7 @@ impl CPU6502 {
         2
     }
 
-    fn iny(&mut self, execute: bool, disassemble: bool) -> u32 {
+    fn iny(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} INY", self.pc);
         }
@@ -1193,8 +1156,8 @@ impl CPU6502 {
         }
     }
 
-    fn sbc_imm(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let imm = self.read_memory(self.pc + 1);
+    fn sbc_imm(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let imm = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} SBC #{:#04x}", self.pc, imm);
         }
@@ -1205,58 +1168,58 @@ impl CPU6502 {
         2
     }
 
-    fn sbc_zero_page(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn sbc_zero_page(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} SBC ${:#04x}", self.pc, addr);
         }
         if execute {
-            let val = self.read_memory(addr as Address);
+            let val = bus.read_memory(addr as Address);
             self.sbc(val);
         }
         self.inc_pc(2);
         3
     }
 
-    fn sbc_zero_page_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn sbc_zero_page_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} SBC ${:#04x}, X", self.pc, addr);
         }
         if execute {
             // ZP addressing wraps because it can only address page zero (per the name) rather than carrying to the next page.
-            let val = self.read_memory((addr.wrapping_add(self.idx_x)) as Address);
+            let val = bus.read_memory((addr.wrapping_add(self.idx_x)) as Address);
             self.sbc(val);
         }
         self.inc_pc(2);
         4
     }
 
-    fn sbc_absolute(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn sbc_absolute(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
             println!("{:#06x} SBC ${:#06x}", self.pc, addr);
         }
         if execute {
-            let val = self.read_memory(addr);
+            let val = bus.read_memory(addr);
             self.sbc(val);
         }
         self.inc_pc(3);
         4
     }
 
-    fn sbc_absolute_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn sbc_absolute_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         let indexed = addr + self.idx_x as Address;
         if disassemble {
             println!("{:#06x} SBC ${:#06x}, X", self.pc, addr);
         }
         if execute {
-            let val = self.read_memory(indexed);
+            let val = bus.read_memory(indexed);
             self.sbc(val);
         }
         self.inc_pc(3);
@@ -1267,16 +1230,16 @@ impl CPU6502 {
         }
     }
 
-    fn sbc_absolute_y(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn sbc_absolute_y(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         let indexed = addr + self.idx_y as Address;
         if disassemble {
             println!("{:#06x} SBC ${:#06x}, Y", self.pc, addr);
         }
         if execute {
-            let val = self.read_memory(indexed);
+            let val = bus.read_memory(indexed);
             self.sbc(val);
         }
         self.inc_pc(3);
@@ -1287,8 +1250,8 @@ impl CPU6502 {
         }
     }
 
-    fn sbc_indirect_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn sbc_indirect_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} SBC (${:#04X}, X)", self.pc, addr);
         }
@@ -1299,8 +1262,8 @@ impl CPU6502 {
         6
     }
 
-    fn sbc_indirect_y(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn sbc_indirect_y(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         let mut cycles = 5;
         if disassemble {
             println!("{:#06x} SBC (${:#04X}), Y", self.pc, addr);
@@ -1325,8 +1288,8 @@ impl CPU6502 {
         self.assign_zero(self.accumulator == 0);
     }
 
-    fn and_imm(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let imm = self.read_memory(self.pc + 1);
+    fn and_imm(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let imm = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} AND #{:#04x}", self.pc, imm);
         }
@@ -1337,58 +1300,58 @@ impl CPU6502 {
         2
     }
 
-    fn and_zero_page(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn and_zero_page(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} AND ${:#04x}", self.pc, addr);
         }
         if execute {
-            let val = self.read_memory(addr as Address);
+            let val = bus.read_memory(addr as Address);
             self.and(val);
         }
         self.inc_pc(2);
         3
     }
 
-    fn and_zero_page_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn and_zero_page_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} AND ${}, X", self.pc, addr);
         }
         if execute {
             // ZP addressing wraps because it can only address page zero (per the name) rather than carrying to the next page.
-            let val = self.read_memory((addr.wrapping_add(self.idx_x)) as Address);
+            let val = bus.read_memory((addr.wrapping_add(self.idx_x)) as Address);
             self.and(val);
         }
         self.inc_pc(2);
         4
     }
 
-    fn and_absolute(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn and_absolute(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
             println!("{:#06x} AND ${:#04x}", self.pc, addr);
         }
         if execute {
-            let val = self.read_memory(addr);
+            let val = bus.read_memory(addr);
             self.and(val);
         }
         self.inc_pc(3);
         4
     }
 
-    fn and_absolute_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn and_absolute_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         let indexed = addr + self.idx_x as Address;
         if disassemble {
             println!("{:#06x} AND ${}, X", self.pc, addr);
         }
         if execute {
-            let val = self.read_memory(indexed);
+            let val = bus.read_memory(indexed);
             self.and(val);
         }
         self.inc_pc(3);
@@ -1399,16 +1362,16 @@ impl CPU6502 {
         }
     }
 
-    fn and_absolute_y(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn and_absolute_y(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         let indexed = addr + self.idx_y as Address;
         if disassemble {
             println!("{:#06x} AND ${}, Y", self.pc, addr);
         }
         if execute {
-            let val = self.read_memory(indexed);
+            let val = bus.read_memory(indexed);
             self.and(val);
         }
         self.inc_pc(3);
@@ -1419,8 +1382,8 @@ impl CPU6502 {
         }
     }
 
-    fn and_indirect_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn and_indirect_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} AND (${:#04X}, X)", self.pc, addr);
         }
@@ -1431,8 +1394,8 @@ impl CPU6502 {
         6
     }
 
-    fn and_indirect_y(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn and_indirect_y(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} AND (${:#04X}), Y", self.pc, addr);
         }
@@ -1453,8 +1416,8 @@ impl CPU6502 {
         self.assign_zero(self.accumulator == 0);
     }
 
-    fn ora_imm(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let imm = self.read_memory(self.pc + 1);
+    fn ora_imm(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let imm = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} ORA #{:#04x}", self.pc, imm);
         }
@@ -1465,58 +1428,58 @@ impl CPU6502 {
         2
     }
 
-    fn ora_zero_page(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn ora_zero_page(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} ORA ${:#04x}", self.pc, addr);
         }
         if execute {
-            let val = self.read_memory(addr as Address);
+            let val = bus.read_memory(addr as Address);
             self.ora(val);
         }
         self.inc_pc(2);
         3
     }
 
-    fn ora_zero_page_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn ora_zero_page_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} ORA ${}, X", self.pc, addr);
         }
         if execute {
             // ZP addressing wraps because it can only address page zero (per the name) rather than carrying to the next page.
-            let val = self.read_memory((addr.wrapping_add(self.idx_x)) as Address);
+            let val = bus.read_memory((addr.wrapping_add(self.idx_x)) as Address);
             self.ora(val);
         }
         self.inc_pc(2);
         4
     }
 
-    fn ora_absolute(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn ora_absolute(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
             println!("{:#06x} ORA ${:#04x}", self.pc, addr);
         }
         if execute {
-            let val = self.read_memory(addr);
+            let val = bus.read_memory(addr);
             self.ora(val);
         }
         self.inc_pc(3);
         4
     }
 
-    fn ora_absolute_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn ora_absolute_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         let indexed = addr + self.idx_x as Address;
         if disassemble {
             println!("{:#06x} ORA ${}, X", self.pc, addr);
         }
         if execute {
-            let val = self.read_memory(indexed);
+            let val = bus.read_memory(indexed);
             self.ora(val);
         }
         self.inc_pc(3);
@@ -1527,16 +1490,16 @@ impl CPU6502 {
         }
     }
 
-    fn ora_absolute_y(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn ora_absolute_y(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         let indexed = addr + self.idx_y as Address;
         if disassemble {
             println!("{:#06x} ORA ${}, Y", self.pc, addr);
         }
         if execute {
-            let val = self.read_memory(indexed);
+            let val = bus.read_memory(indexed);
             self.ora(val);
         }
         self.inc_pc(3);
@@ -1547,8 +1510,8 @@ impl CPU6502 {
         }
     }
 
-    fn ora_indirect_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn ora_indirect_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} ORA (${:#04X}, X)", self.pc, addr);
         }
@@ -1559,8 +1522,8 @@ impl CPU6502 {
         6
     }
 
-    fn ora_indirect_y(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn ora_indirect_y(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} ORA (${:#04X}), Y", self.pc, addr);
         }
@@ -1581,8 +1544,8 @@ impl CPU6502 {
         self.assign_zero(self.accumulator == 0);
     }
 
-    fn eor_imm(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let imm = self.read_memory(self.pc + 1);
+    fn eor_imm(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let imm = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} EOR #{:#04x}", self.pc, imm);
         }
@@ -1593,58 +1556,58 @@ impl CPU6502 {
         2
     }
 
-    fn eor_zero_page(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn eor_zero_page(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} EOR ${:#04x}", self.pc, addr);
         }
         if execute {
-            let val = self.read_memory(addr as Address);
+            let val = bus.read_memory(addr as Address);
             self.eor(val);
         }
         self.inc_pc(2);
         3
     }
 
-    fn eor_zero_page_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn eor_zero_page_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} EOR ${}, X", self.pc, addr);
         }
         if execute {
             // ZP addressing wraps because it can only address page zero (per the name) rather than carrying to the next page.
-            let val = self.read_memory((addr.wrapping_add(self.idx_x)) as Address);
+            let val = bus.read_memory((addr.wrapping_add(self.idx_x)) as Address);
             self.eor(val);
         }
         self.inc_pc(2);
         4
     }
 
-    fn eor_absolute(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn eor_absolute(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
             println!("{:#06x} EOR ${:#04x}", self.pc, addr);
         }
         if execute {
-            let val = self.read_memory(addr);
+            let val = bus.read_memory(addr);
             self.eor(val);
         }
         self.inc_pc(3);
         4
     }
 
-    fn eor_absolute_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn eor_absolute_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         let indexed = addr + self.idx_x as Address;
         if disassemble {
             println!("{:#06x} EOR ${}, X", self.pc, addr);
         }
         if execute {
-            let val = self.read_memory(indexed);
+            let val = bus.read_memory(indexed);
             self.eor(val);
         }
         self.inc_pc(3);
@@ -1655,16 +1618,16 @@ impl CPU6502 {
         }
     }
 
-    fn eor_absolute_y(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn eor_absolute_y(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         let indexed = addr + self.idx_y as Address;
         if disassemble {
             println!("{:#06x} EOR ${}, Y", self.pc, addr);
         }
         if execute {
-            let val = self.read_memory(indexed);
+            let val = bus.read_memory(indexed);
             self.eor(val);
         }
         self.inc_pc(3);
@@ -1675,8 +1638,8 @@ impl CPU6502 {
         }
     }
 
-    fn eor_indirect_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn eor_indirect_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} EOR (${:#04X}, X)", self.pc, addr);
         }
@@ -1687,8 +1650,8 @@ impl CPU6502 {
         6
     }
 
-    fn eor_indirect_y(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn eor_indirect_y(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         let mut cycles = 5;
         if disassemble {
             println!("{:#06x} EOR (${:#04X}), Y", self.pc, addr);
@@ -1704,7 +1667,7 @@ impl CPU6502 {
 
     // Interrupts etc
 
-    fn brk(&mut self, execute: bool, disassemble: bool) -> u32 {
+    fn brk(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} BRK", self.pc);
         }
@@ -1714,8 +1677,8 @@ impl CPU6502 {
             self.push(low);
             self.push(self.psr | 0b00110000); // The version of PSR pushed to the stack has its B and unnamed flags set
             self.assign_interrupt(true);
-            let pcl = self.read_memory(0xFFFE);
-            let pch = self.read_memory(0xFFFF);
+            let pcl = bus.read_memory(0xFFFE);
+            let pch = bus.read_memory(0xFFFF);
             self.pc = double_byte_from_two_single_bytes(pcl, pch);
         } else {
             self.inc_pc(1);
@@ -1730,27 +1693,27 @@ impl CPU6502 {
         self.assign_zero(res == 0);
     }
 
-    fn bit_zero_page(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn bit_zero_page(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} BIT ${:#06x}", self.pc, addr);
         }
         if execute {
-            self.bit(self.read_memory(addr as Address));
+            self.bit(bus.read_memory(addr as Address));
         }
         self.inc_pc(2);
         3
     }
 
-    fn bit_absolute(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn bit_absolute(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
             println!("{:#06x} BIT ${:#06x}", self.pc, addr);
         }
         if execute {
-            self.bit(self.read_memory(addr));
+            self.bit(bus.read_memory(addr));
         }
         self.inc_pc(3);
         4
@@ -1768,8 +1731,8 @@ impl CPU6502 {
         self.assign_carry(value <= self.accumulator);
     }
 
-    fn cmp_imm(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let imm = self.read_memory(self.pc + 1);
+    fn cmp_imm(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let imm = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} CMP #{:#04x}", self.pc, imm);
         }
@@ -1780,58 +1743,58 @@ impl CPU6502 {
         2
     }
 
-    fn cmp_zero_page(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn cmp_zero_page(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} CMP ${:#04x}", self.pc, addr);
         }
         if execute {
-            let val = self.read_memory(addr as Address);
+            let val = bus.read_memory(addr as Address);
             self.cmp(val);
         }
         self.inc_pc(2);
         3
     }
 
-    fn cmp_zero_page_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn cmp_zero_page_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} CMP ${:#04x}, X", self.pc, addr);
         }
         if execute {
             // ZP addressing wraps because it can only address page zero (per the name) rather than carrying to the next page.
-            let val = self.read_memory((addr.wrapping_add(self.idx_x)) as Address);
+            let val = bus.read_memory((addr.wrapping_add(self.idx_x)) as Address);
             self.cmp(val);
         }
         self.inc_pc(2);
         4
     }
 
-    fn cmp_absolute(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn cmp_absolute(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
             println!("{:#06x} CMP ${:#06x}", self.pc, addr);
         }
         if execute {
-            let val = self.read_memory(addr);
+            let val = bus.read_memory(addr);
             self.cmp(val);
         }
         self.inc_pc(3);
         4
     }
 
-    fn cmp_absolute_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn cmp_absolute_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         let indexed = addr + self.idx_x as Address;
         if disassemble {
             println!("{:#06x} CMP ${:#06x}, X", self.pc, addr);
         }
         if execute {
-            let val = self.read_memory(indexed);
+            let val = bus.read_memory(indexed);
             self.cmp(val);
         }
         self.inc_pc(3);
@@ -1842,16 +1805,16 @@ impl CPU6502 {
         }
     }
 
-    fn cmp_absolute_y(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn cmp_absolute_y(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         let indexed = addr + self.idx_y as Address;
         if disassemble {
             println!("{:#06x} CMP ${:#06x}, Y", self.pc, addr);
         }
         if execute {
-            let val = self.read_memory(indexed);
+            let val = bus.read_memory(indexed);
             self.cmp(val);
         }
         self.inc_pc(3);
@@ -1862,8 +1825,8 @@ impl CPU6502 {
         }
     }
 
-    fn cmp_indirect_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn cmp_indirect_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} CMP (${:#04x}, X)", self.pc, addr);
         }
@@ -1874,8 +1837,8 @@ impl CPU6502 {
         6
     }
 
-    fn cmp_indirect_y(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn cmp_indirect_y(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         let mut cycles = 5;
         if disassemble {
             println!("{:#06x} CMP (${:#04x}), Y", self.pc, addr);
@@ -1899,8 +1862,8 @@ impl CPU6502 {
         self.assign_carry(value <= self.idx_x);
     }
 
-    fn cpx_imm(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let imm = self.read_memory(self.pc + 1);
+    fn cpx_imm(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let imm = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} CPX #{:#04x}", self.pc, imm);
         }
@@ -1911,28 +1874,28 @@ impl CPU6502 {
         2
     }
 
-    fn cpx_zero_page(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn cpx_zero_page(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} CPX ${:#04x}", self.pc, addr);
         }
         if execute {
-            let val = self.read_memory(addr as Address);
+            let val = bus.read_memory(addr as Address);
             self.cpx(val);
         }
         self.inc_pc(2);
         3
     }
 
-    fn cpx_absolute(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn cpx_absolute(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
             println!("{:#06x} CPX ${:#04x}", self.pc, addr);
         }
         if execute {
-            let val = self.read_memory(addr as Address);
+            let val = bus.read_memory(addr as Address);
             self.cpx(val);
         }
         self.inc_pc(3);
@@ -1949,8 +1912,8 @@ impl CPU6502 {
         self.assign_carry(value <= self.idx_y);
     }
 
-    fn cpy_imm(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let imm = self.read_memory(self.pc + 1);
+    fn cpy_imm(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let imm = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} CPY #{:#04x}", self.pc, imm);
         }
@@ -1961,28 +1924,28 @@ impl CPU6502 {
         2
     }
 
-    fn cpy_zero_page(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn cpy_zero_page(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} CPY ${:#04x}", self.pc, addr);
         }
         if execute {
-            let val = self.read_memory(addr as Address);
+            let val = bus.read_memory(addr as Address);
             self.cpy(val);
         }
         self.inc_pc(2);
         3
     }
 
-    fn cpy_absolute(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn cpy_absolute(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
             println!("{:#06x} CPY ${:#04x}", self.pc, addr);
         }
         if execute {
-            let val = self.read_memory(addr);
+            let val = bus.read_memory(addr);
             self.cpy(val);
         }
         self.inc_pc(3);
@@ -2006,10 +1969,10 @@ impl CPU6502 {
         // see page 123 of the MCS6500 Family Programming manual
         let offset_addr: Address = 0x0100;
         let stack_addr = offset_addr + self.sp as Address;
-        self.read_memory(stack_addr)
+        bus.read_memory(stack_addr)
     }
 
-    fn pha(&mut self, execute: bool, disassemble: bool) -> u32 {
+    fn pha(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} PHA", self.pc);
         }
@@ -2020,7 +1983,7 @@ impl CPU6502 {
         3
     }
 
-    fn php(&mut self, execute: bool, disassemble: bool) -> u32 {
+    fn php(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} PHP", self.pc);
         }
@@ -2031,7 +1994,7 @@ impl CPU6502 {
         3
     }
 
-    fn pla(&mut self, execute: bool, disassemble: bool) -> u32 {
+    fn pla(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} PLA", self.pc);
         }
@@ -2044,7 +2007,7 @@ impl CPU6502 {
         4
     }
 
-    fn plp(&mut self, execute: bool, disassemble: bool) -> u32 {
+    fn plp(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} PLP", self.pc);
         }
@@ -2057,7 +2020,7 @@ impl CPU6502 {
 
     // Shifts
 
-    fn asl_a(&mut self, execute: bool, disassemble: bool) -> u32 {
+    fn asl_a(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} ASL A", self.pc);
         }
@@ -2072,15 +2035,15 @@ impl CPU6502 {
         2
     }
 
-    fn asl_zero_page(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn asl_zero_page(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} ASL ${:#04x}", self.pc, addr);
         }
         if execute {
             let effective = addr as Address;
-            let result = self.read_memory(effective) << 1;
-            self.assign_carry(self.read_memory(effective) & 0b10000000 > 0);
+            let result = bus.read_memory(effective) << 1;
+            self.assign_carry(bus.read_memory(effective) & 0b10000000 > 0);
             self.assign_negative(result & 128 > 0);
             self.assign_zero(result == 0);
             self.write_memory(effective, result);
@@ -2089,16 +2052,16 @@ impl CPU6502 {
         5
     }
 
-    fn asl_zero_page_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn asl_zero_page_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} ASL ${}, X", self.pc, addr);
         }
         if execute {
             // ZP addressing wraps because it can only address page zero (per the name) rather than carrying to the next page.
             let effective = (addr.wrapping_add(self.idx_x)) as Address;
-            let result = self.read_memory(effective) << 1;
-            self.assign_carry(self.read_memory(effective) & 0b10000000 > 0);
+            let result = bus.read_memory(effective) << 1;
+            self.assign_carry(bus.read_memory(effective) & 0b10000000 > 0);
             self.assign_negative(result & 128 > 0);
             self.assign_zero(result == 0);
             self.write_memory(effective, result);
@@ -2107,16 +2070,16 @@ impl CPU6502 {
         6
     }
 
-    fn asl_absolute(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn asl_absolute(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
             println!("{:#06x} ASL ${:#04x}", self.pc, addr);
         }
         if execute {
-            let result = self.read_memory(addr) << 1;
-            self.assign_carry(self.read_memory(addr) & 0b10000000 > 0);
+            let result = bus.read_memory(addr) << 1;
+            self.assign_carry(bus.read_memory(addr) & 0b10000000 > 0);
             self.assign_negative(result & 128 > 0);
             self.assign_zero(result == 0);
             self.write_memory(addr, result);
@@ -2125,17 +2088,17 @@ impl CPU6502 {
         6
     }
 
-    fn asl_absolute_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn asl_absolute_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
             println!("{:#06x} ASL ${}, X", self.pc, addr);
         }
         if execute {
             let effective = addr + self.idx_x as Address;
-            let result = self.read_memory(effective) << 1;
-            self.assign_carry(self.read_memory(effective) & 0b10000000 > 0);
+            let result = bus.read_memory(effective) << 1;
+            self.assign_carry(bus.read_memory(effective) & 0b10000000 > 0);
             self.assign_negative(result & 128 > 0);
             self.assign_zero(result == 0);
             self.write_memory(effective, result);
@@ -2144,7 +2107,7 @@ impl CPU6502 {
         7
     }
 
-    fn lsr_a(&mut self, execute: bool, disassemble: bool) -> u32 {
+    fn lsr_a(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} LSR A", self.pc);
         }
@@ -2158,15 +2121,15 @@ impl CPU6502 {
         2
     }
 
-    fn lsr_zero_page(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn lsr_zero_page(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} LSR ${:#04x}", self.pc, addr);
         }
         if execute {
             let effective = addr as Address;
-            let res = self.read_memory(effective) >> 1;
-            self.assign_carry(self.read_memory(effective) & 1 > 0);
+            let res = bus.read_memory(effective) >> 1;
+            self.assign_carry(bus.read_memory(effective) & 1 > 0);
             self.assign_negative(false);
             self.write_memory(effective, res);
             self.assign_zero(res == 0);
@@ -2175,16 +2138,16 @@ impl CPU6502 {
         5
     }
 
-    fn lsr_zero_page_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn lsr_zero_page_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} LSR ${}, X", self.pc, addr);
         }
         if execute {
             // ZP addressing wraps because it can only address page zero (per the name) rather than carrying to the next page.
             let effective = (addr.wrapping_add(self.idx_x)) as Address;
-            let res = self.read_memory(effective) >> 1;
-            self.assign_carry(self.read_memory(effective) & 1 > 0);
+            let res = bus.read_memory(effective) >> 1;
+            self.assign_carry(bus.read_memory(effective) & 1 > 0);
             self.assign_negative(false);
             self.write_memory(effective, res);
             self.assign_zero(res == 0);
@@ -2193,16 +2156,16 @@ impl CPU6502 {
         6
     }
 
-    fn lsr_absolute(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn lsr_absolute(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
             println!("{:#06x} LSR ${:#04x}", self.pc, addr);
         }
         if execute {
-            let res = self.read_memory(addr) >> 1;
-            self.assign_carry(self.read_memory(addr) & 1 > 0);
+            let res = bus.read_memory(addr) >> 1;
+            self.assign_carry(bus.read_memory(addr) & 1 > 0);
             self.assign_negative(false);
             self.write_memory(addr, res);
             self.assign_zero(res == 0);
@@ -2211,17 +2174,17 @@ impl CPU6502 {
         6
     }
 
-    fn lsr_absolute_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn lsr_absolute_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
             println!("{:#06x} LSR ${}, X", self.pc, addr);
         }
         if execute {
             let effective = addr + self.idx_x as Address;
-            let res = self.read_memory(effective) >> 1;
-            self.assign_carry(self.read_memory(effective) & 1 > 0);
+            let res = bus.read_memory(effective) >> 1;
+            self.assign_carry(bus.read_memory(effective) & 1 > 0);
             self.assign_negative(false);
             self.write_memory(effective, res);
             self.assign_zero(res == 0);
@@ -2230,7 +2193,7 @@ impl CPU6502 {
         7
     }
 
-    fn rol_a(&mut self, execute: bool, disassemble: bool) -> u32 {
+    fn rol_a(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} ROL A", self.pc);
         }
@@ -2249,14 +2212,14 @@ impl CPU6502 {
         2
     }
 
-    fn rol_zero_page(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn rol_zero_page(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} ROL ${:#04x}", self.pc, addr);
         }
         if execute {
             let effective = addr as Address;
-            let val = self.read_memory(effective);
+            let val = bus.read_memory(effective);
             let mut res = val << 1;
             let should_set_carry = val & 128 > 0;
 
@@ -2272,15 +2235,15 @@ impl CPU6502 {
         5
     }
 
-    fn rol_zero_page_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn rol_zero_page_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} ROL ${}, X", self.pc, addr);
         }
         if execute {
             // ZP addressing wraps because it can only address page zero (per the name) rather than carrying to the next page.
             let effective = (addr.wrapping_add(self.idx_x)) as Address;
-            let val = self.read_memory(effective);
+            let val = bus.read_memory(effective);
             let mut res = val << 1;
             let should_set_carry = val & 128 > 0;
 
@@ -2296,15 +2259,15 @@ impl CPU6502 {
         6
     }
 
-    fn rol_absolute(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn rol_absolute(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
             println!("{:#06x} ROL ${:#04x}", self.pc, addr);
         }
         if execute {
-            let val = self.read_memory(addr);
+            let val = bus.read_memory(addr);
             let mut res = val << 1;
             let should_set_carry = val & 128 > 0;
 
@@ -2320,16 +2283,16 @@ impl CPU6502 {
         6
     }
 
-    fn rol_absolute_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn rol_absolute_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
             println!("{:#06x} ROL ${}, X", self.pc, addr);
         }
         if execute {
             let effective = addr + self.idx_x as Address;
-            let val = self.read_memory(effective);
+            let val = bus.read_memory(effective);
             let mut res = val << 1;
             let should_set_carry = val & 128 > 0;
 
@@ -2345,7 +2308,7 @@ impl CPU6502 {
         7
     }
 
-    fn ror_a(&mut self, execute: bool, disassemble: bool) -> u32 {
+    fn ror_a(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} ROR A", self.pc);
         }
@@ -2364,14 +2327,14 @@ impl CPU6502 {
         2
     }
 
-    fn ror_zero_page(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn ror_zero_page(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} ROR ${:#04x}", self.pc, addr);
         }
         if execute {
             let effective = addr as Address;
-            let val = self.read_memory(effective);
+            let val = bus.read_memory(effective);
             let mut res = val >> 1;
             let should_set_carry = val & 1 > 0;
 
@@ -2387,15 +2350,15 @@ impl CPU6502 {
         5
     }
 
-    fn ror_zero_page_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn ror_zero_page_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} ROR ${:#04x}, X", self.pc, addr);
         }
         if execute {
             // ZP addressing wraps because it can only address page zero (per the name) rather than carrying to the next page.
             let effective = (addr.wrapping_add(self.idx_x)) as Address;
-            let val = self.read_memory(effective);
+            let val = bus.read_memory(effective);
             let mut res = val >> 1;
             let should_set_carry = val & 1 > 0;
 
@@ -2411,16 +2374,16 @@ impl CPU6502 {
         6
     }
 
-    fn ror_absolute(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn ror_absolute(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
             println!("{:#06x} ROR ${:#06x}", self.pc, addr);
         }
         if execute {
             let effective = addr as Address;
-            let val = self.read_memory(effective);
+            let val = bus.read_memory(effective);
             let mut res = val >> 1;
             let should_set_carry = val & 1 > 0;
 
@@ -2436,16 +2399,16 @@ impl CPU6502 {
         6
     }
 
-    fn ror_absolute_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn ror_absolute_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
             println!("{:#06x} ROR ${:#06x}, X", self.pc, addr);
         }
         if execute {
             let effective = addr + self.idx_x as Address;
-            let val = self.read_memory(effective);
+            let val = bus.read_memory(effective);
             let mut res = val >> 1;
             let should_set_carry = val & 1 > 0;
 
@@ -2478,8 +2441,8 @@ impl CPU6502 {
         }
     }
 
-    fn bcc(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn bcc(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} BCC ${:#04x}", self.pc, addr);
         }
@@ -2491,8 +2454,8 @@ impl CPU6502 {
         if old_pch == self.pch() { 3 } else { 4 }
     }
 
-    fn bcs(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn bcs(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} BCS ${:#04x}", self.pc, addr);
         }
@@ -2504,8 +2467,8 @@ impl CPU6502 {
         if old_pch == self.pch() { 3 } else { 4 }
     }
 
-    fn beq(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn beq(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} BEQ ${:#04x}", self.pc, addr);
         }
@@ -2517,8 +2480,8 @@ impl CPU6502 {
         if old_pch == self.pch() { 3 } else { 4 }
     }
 
-    fn bmi(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn bmi(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} BMI ${:#04x}", self.pc, addr);
         }
@@ -2530,8 +2493,8 @@ impl CPU6502 {
         if old_pch == self.pch() { 3 } else { 4 }
     }
 
-    fn bne(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn bne(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} BNE ${:#04x}", self.pc, addr);
         }
@@ -2543,8 +2506,8 @@ impl CPU6502 {
         if old_pch == self.pch() { 3 } else { 4 }
     }
 
-    fn bpl(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn bpl(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} BPL ${:#04x}", self.pc, addr);
         }
@@ -2556,8 +2519,8 @@ impl CPU6502 {
         if old_pch == self.pch() { 3 } else { 4 }
     }
 
-    fn bvc(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn bvc(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} BVC ${:#04x}", self.pc, addr);
         }
@@ -2569,8 +2532,8 @@ impl CPU6502 {
         if old_pch == self.pch() { 3 } else { 4 }
     }
 
-    fn bvs(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn bvs(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} BVS ${:#04x}", self.pc, addr);
         }
@@ -2593,9 +2556,9 @@ impl CPU6502 {
         self.pc = addr;
     }
 
-    fn jmp_absolute(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn jmp_absolute(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
             println!("{:#06x} JMP ${:#06x}", self.pc, addr);
@@ -2608,16 +2571,16 @@ impl CPU6502 {
         3
     }
 
-    fn jmp_indirect(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn jmp_indirect(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let indirected = double_byte_from_two_single_bytes(low, high);
         if disassemble {
             println!("{:#06x} JMP (${:#06x})", self.pc, indirected);
         }
         if execute {
-            let addr_low = self.read_memory(indirected);
-            let addr_high = self.read_memory(indirected + 1);
+            let addr_low = bus.read_memory(indirected);
+            let addr_high = bus.read_memory(indirected + 1);
             let addr = double_byte_from_two_single_bytes(addr_low, addr_high);
             self.jmp(addr);
         } else {
@@ -2626,9 +2589,9 @@ impl CPU6502 {
         5
     }
 
-    fn jsr(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn jsr(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
             println!("{:#06x} JSR ${:#06x}", self.pc, addr);
@@ -2644,7 +2607,7 @@ impl CPU6502 {
         6
     }
 
-    fn rti(&mut self, execute: bool, disassemble: bool) -> u32 {
+    fn rti(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} RTI", self.pc);
         }
@@ -2659,7 +2622,7 @@ impl CPU6502 {
         6
     }
 
-    fn rts(&mut self, execute: bool, disassemble: bool) -> u32 {
+    fn rts(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} RTS", self.pc);
         }
@@ -2722,8 +2685,8 @@ impl CPU6502 {
         self.write_memory(addr, self.idx_y);
     }
 
-    fn lda_imm(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let imm = self.read_memory(self.pc + 1);
+    fn lda_imm(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let imm = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} LDA #{:#04x}", self.pc, imm);
         }
@@ -2734,57 +2697,57 @@ impl CPU6502 {
         2
     }
 
-    fn lda_zero_page(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn lda_zero_page(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} LDA ${:#06x}", self.pc, addr);
         }
         if execute {
-            let value = self.read_memory(addr as Address);
+            let value = bus.read_memory(addr as Address);
             self.lda(value);
         }
         self.inc_pc(2);
         3
     }
 
-    fn lda_zero_page_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn lda_zero_page_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} LDA ${}, X", self.pc, addr);
         }
         if execute {
             // ZP addressing wraps because it can only address page zero (per the name) rather than carrying to the next page.
-            let value = self.read_memory((addr.wrapping_add(self.idx_x)) as Address);
+            let value = bus.read_memory((addr.wrapping_add(self.idx_x)) as Address);
             self.lda(value);
         }
         self.inc_pc(2);
         4
     }
 
-    fn lda_absolute(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn lda_absolute(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
             println!("{:#06x} LDA ${:#06x}", self.pc, addr);
         }
         if execute {
-            self.lda(self.read_memory(addr));
+            self.lda(bus.read_memory(addr));
         }
         self.inc_pc(3);
         4
     }
 
-    fn lda_absolute_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn lda_absolute_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         let indexed = addr + self.idx_x as Address;
         if disassemble {
             println!("{:#06x} LDA ${}, X", self.pc, addr);
         }
         if execute {
-            self.lda(self.read_memory(indexed));
+            self.lda(bus.read_memory(indexed));
         }
         self.inc_pc(3);
         if ((indexed & 0xFF00) >> 8) as Byte == high {
@@ -2794,16 +2757,16 @@ impl CPU6502 {
         }
     }
 
-    fn lda_absolute_y(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn lda_absolute_y(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         let indexed = addr + self.idx_y as Address;
         if disassemble {
             println!("{:#06x} LDA ${:#06x}, X", self.pc, addr);
         }
         if execute {
-            self.lda(self.read_memory(indexed));
+            self.lda(bus.read_memory(indexed));
         }
         self.inc_pc(3);
         if ((indexed & 0xFF00) >> 8) as Byte == high {
@@ -2813,8 +2776,8 @@ impl CPU6502 {
         }
     }
 
-    fn lda_indirect_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn lda_indirect_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} LDA (${:#04x}, X)", self.pc, addr);
         }
@@ -2825,8 +2788,8 @@ impl CPU6502 {
         6
     }
 
-    fn lda_indirect_y(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn lda_indirect_y(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         let mut cycles = 5;
         if disassemble {
             println!("{:#06x} LDA (${:#04x}), Y", self.pc, addr);
@@ -2840,8 +2803,8 @@ impl CPU6502 {
         cycles
     }
 
-    fn ldx_imm(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let imm = self.read_memory(self.pc + 1);
+    fn ldx_imm(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let imm = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} LDX #{:#06x}", self.pc, imm);
         }
@@ -2852,57 +2815,57 @@ impl CPU6502 {
         2
     }
 
-    fn ldx_zero_page(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn ldx_zero_page(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} LDX ${:#04x}", self.pc, addr);
         }
         if execute {
-            let value = self.read_memory(addr as Address);
+            let value = bus.read_memory(addr as Address);
             self.ldx(value);
         }
         self.inc_pc(2);
         3
     }
 
-    fn ldx_zero_page_y(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn ldx_zero_page_y(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} LDX ${}, Y", self.pc, addr);
         }
         if execute {
             // ZP addressing wraps because it can only address page zero (per the name) rather than carrying to the next page.
-            let value = self.read_memory((addr.wrapping_add(self.idx_y)) as Address);
+            let value = bus.read_memory((addr.wrapping_add(self.idx_y)) as Address);
             self.ldx(value);
         }
         self.inc_pc(2);
         4
     }
 
-    fn ldx_absolute(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn ldx_absolute(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
             println!("{:#06x} LDX ${:#04x}", self.pc, addr);
         }
         if execute {
-            self.ldx(self.read_memory(addr));
+            self.ldx(bus.read_memory(addr));
         }
         self.inc_pc(3);
         4
     }
 
-    fn ldx_absolute_y(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn ldx_absolute_y(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         let indexed = addr + self.idx_y as Address;
         if disassemble {
             println!("{:#06x} LDX ${}, Y", self.pc, addr);
         }
         if execute {
-            self.ldx(self.read_memory(indexed));
+            self.ldx(bus.read_memory(indexed));
         }
         self.inc_pc(3);
         if ((indexed & 0xFF00) >> 8) as Byte == high {
@@ -2912,8 +2875,8 @@ impl CPU6502 {
         }
     }
 
-    fn ldy_imm(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let imm = self.read_memory(self.pc + 1);
+    fn ldy_imm(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let imm = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} LDY #{:#04x}", self.pc, imm);
         }
@@ -2924,57 +2887,57 @@ impl CPU6502 {
         2
     }
 
-    fn ldy_zero_page(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn ldy_zero_page(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} LDY ${:#04x}", self.pc, addr);
         }
         if execute {
-            let value = self.read_memory(addr as Address);
+            let value = bus.read_memory(addr as Address);
             self.ldy(value);
         }
         self.inc_pc(2);
         3
     }
 
-    fn ldy_zero_page_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn ldy_zero_page_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} LDY ${}, Y", self.pc, addr);
         }
         if execute {
             // ZP addressing wraps because it can only address page zero (per the name) rather than carrying to the next page.
-            let value = self.read_memory((addr.wrapping_add(self.idx_x)) as Address);
+            let value = bus.read_memory((addr.wrapping_add(self.idx_x)) as Address);
             self.ldy(value);
         }
         self.inc_pc(2);
         4
     }
 
-    fn ldy_absolute(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn ldy_absolute(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
             println!("{:#06x} LDY ${:#04x}", self.pc, addr);
         }
         if execute {
-            self.ldy(self.read_memory(addr));
+            self.ldy(bus.read_memory(addr));
         }
         self.inc_pc(3);
         4
     }
 
-    fn ldy_absolute_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn ldy_absolute_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         let indexed = addr + self.idx_x as Address;
         if disassemble {
             println!("{:#06x} LDY ${}, X", self.pc, addr);
         }
         if execute {
-            self.ldy(self.read_memory(indexed));
+            self.ldy(bus.read_memory(indexed));
         }
         self.inc_pc(3);
         if ((indexed & 0xFF00) >> 8) as Byte == high {
@@ -2984,8 +2947,8 @@ impl CPU6502 {
         }
     }
 
-    fn sta_zero_page(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn sta_zero_page(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} STA ${:#04x}", self.pc, addr);
         }
@@ -2996,8 +2959,8 @@ impl CPU6502 {
         3
     }
 
-    fn sta_zero_page_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn sta_zero_page_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} STA ${}, X", self.pc, addr);
         }
@@ -3009,9 +2972,9 @@ impl CPU6502 {
         4
     }
 
-    fn sta_absolute(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn sta_absolute(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
             println!("{:#06x} STA ${:#04x}", self.pc, addr);
@@ -3023,9 +2986,9 @@ impl CPU6502 {
         4
     }
 
-    fn sta_absolute_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn sta_absolute_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
             println!("{:#06x} STA ${}, X", self.pc, addr);
@@ -3037,9 +3000,9 @@ impl CPU6502 {
         5
     }
 
-    fn sta_absolute_y(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn sta_absolute_y(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
             println!("{:#06x} STA ${}, X", self.pc, addr);
@@ -3051,8 +3014,8 @@ impl CPU6502 {
         5
     }
 
-    fn sta_indirect_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn sta_indirect_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} STA (${:#04X}, X)", self.pc, addr);
         }
@@ -3063,8 +3026,8 @@ impl CPU6502 {
         6
     }
 
-    fn sta_indirect_y(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn sta_indirect_y(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} STA (${:#04X}), Y", self.pc, addr);
         }
@@ -3076,8 +3039,8 @@ impl CPU6502 {
         6
     }
 
-    fn stx_zero_page(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn stx_zero_page(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} STX ${:#04x}", self.pc, addr);
         }
@@ -3088,8 +3051,8 @@ impl CPU6502 {
         3
     }
 
-    fn stx_zero_page_y(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn stx_zero_page_y(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} STX ${}, Y", self.pc, addr);
         }
@@ -3100,9 +3063,9 @@ impl CPU6502 {
         4
     }
 
-    fn stx_absolute(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn stx_absolute(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
             println!("{:#06x} STX ${:#04x}", self.pc, addr);
@@ -3114,8 +3077,8 @@ impl CPU6502 {
         4
     }
 
-    fn sty_zero_page(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn sty_zero_page(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} STY ${:#04x}", self.pc, addr);
         }
@@ -3126,8 +3089,8 @@ impl CPU6502 {
         3
     }
 
-    fn sty_zero_page_x(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let addr = self.read_memory(self.pc + 1);
+    fn sty_zero_page_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let addr = bus.read_memory(self.pc + 1);
         if disassemble {
             println!("{:#06x} STY ${}, X", self.pc, addr);
         }
@@ -3138,9 +3101,9 @@ impl CPU6502 {
         4
     }
 
-    fn sty_absolute(&mut self, execute: bool, disassemble: bool) -> u32 {
-        let low = self.read_memory(self.pc + 1);
-        let high = self.read_memory(self.pc + 2);
+    fn sty_absolute(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        let low = bus.read_memory(self.pc + 1);
+        let high = bus.read_memory(self.pc + 2);
         let addr = double_byte_from_two_single_bytes(low, high);
         if disassemble {
             println!("{:#06x} STY ${:#04x}", self.pc, addr);
@@ -3152,7 +3115,7 @@ impl CPU6502 {
         4
     }
 
-    fn tax(&mut self, execute: bool, disassemble: bool) -> u32 {
+    fn tax(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} TAX", self.pc);
         }
@@ -3165,7 +3128,7 @@ impl CPU6502 {
         2
     }
 
-    fn tay(&mut self, execute: bool, disassemble: bool) -> u32 {
+    fn tay(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} TAY", self.pc);
         }
@@ -3178,7 +3141,7 @@ impl CPU6502 {
         2
     }
 
-    fn tya(&mut self, execute: bool, disassemble: bool) -> u32 {
+    fn tya(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} TYA", self.pc);
         }
@@ -3191,7 +3154,7 @@ impl CPU6502 {
         2
     }
 
-    fn tsx(&mut self, execute: bool, disassemble: bool) -> u32 {
+    fn tsx(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} TSX", self.pc);
         }
@@ -3204,7 +3167,7 @@ impl CPU6502 {
         2
     }
 
-    fn txa(&mut self, execute: bool, disassemble: bool) -> u32 {
+    fn txa(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} TXA", self.pc);
         }
@@ -3217,7 +3180,7 @@ impl CPU6502 {
         2
     }
 
-    fn txs(&mut self, execute: bool, disassemble: bool) -> u32 {
+    fn txs(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} TXS", self.pc);
         }
