@@ -48,6 +48,10 @@ impl Bus {
         }
     }
 
+    pub fn write_memory(&mut self, addr: Address, value: Byte) {
+        self.memory[addr as usize] = value;
+    }
+
     pub fn bulk_write_memory(&mut self, addr: Address, values: &Vec<Byte>) -> usize {
         let addr = addr as usize;
         let end_addr = addr + values.len();

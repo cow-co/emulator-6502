@@ -594,7 +594,7 @@ impl CPU6502 {
     /// For use with the Y register
     /// Returns the value, and whether we crossed a page boundary to get the address.
     /// These page crossings don't affect indirections using the X register, hence why
-    /// `get_indexed_indirect_value()` does not return this tuple also.
+    /// `get_indexed_indirect_value(bus, )` does not return this tuple also.
     fn get_indirect_indexed_value(&self, bus: &Bus, addr: Byte) -> (Byte, bool) {
         let (indexed, crossed) = self.get_indirect_indexed_addr(bus, addr);
         (bus.read_memory(indexed), crossed)
@@ -691,7 +691,7 @@ impl CPU6502 {
     /// Define this explicitly for two reasons:
     /// - The opcodes require a function to execute (and this is easier and safer than allowing them to have that field empty)
     /// - This allows us to potentially slot some debugging in here to run whenever we get a NOP
-    fn nop(&mut self, _execute: bool, disassemble: bool) -> u32 {
+    fn nop(&mut self, _bus: &mut Bus, _execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} NOP", self.pc);
         }
@@ -701,7 +701,7 @@ impl CPU6502 {
 
     // Flag interactions
 
-    fn clc(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+    fn clc(&mut self, _bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} CLC", self.pc);
         }
@@ -712,7 +712,7 @@ impl CPU6502 {
         2
     }
 
-    fn sec(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+    fn sec(&mut self, _bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} SEC", self.pc);
         }
@@ -723,7 +723,7 @@ impl CPU6502 {
         2
     }
 
-    fn cld(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+    fn cld(&mut self, _bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} CLD", self.pc);
         }
@@ -734,7 +734,7 @@ impl CPU6502 {
         2
     }
 
-    fn sed(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+    fn sed(&mut self, _bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} SED", self.pc);
         }
@@ -745,7 +745,7 @@ impl CPU6502 {
         2
     }
 
-    fn cli(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+    fn cli(&mut self, _bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} CLI", self.pc);
         }
@@ -756,7 +756,7 @@ impl CPU6502 {
         2
     }
 
-    fn sei(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+    fn sei(&mut self, _bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} SEI", self.pc);
         }
@@ -767,7 +767,7 @@ impl CPU6502 {
         2
     }
 
-    fn clv(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+    fn clv(&mut self, _bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} CLV", self.pc);
         }
@@ -925,7 +925,7 @@ impl CPU6502 {
             println!("{:#06x} ADC (${:#04X}, X)", self.pc, addr);
         }
         if execute {
-            self.adc(self.get_indexed_indirect_value(addr));
+            self.adc(self.get_indexed_indirect_value(bus, addr));
         }
         self.inc_pc(2);
         6
@@ -938,7 +938,7 @@ impl CPU6502 {
             println!("{:#06x} ADC (${:#04X}), Y", self.pc, addr);
         }
         if execute {
-            let (val, crossed) = self.get_indirect_indexed_value(addr);
+            let (val, crossed) = self.get_indirect_indexed_value(bus, addr);
             self.adc(val);
             cycles = if crossed { 6 } else { 5 };
         }
@@ -949,10 +949,10 @@ impl CPU6502 {
     /// Decrement memory by one
     ///
     /// Sets the necessary flags but does *not* increment PC
-    fn dec(&mut self, addr: Address) -> () {
+    fn dec(&mut self, bus: &mut Bus, addr: Address) -> () {
         // XXX Assign carry?
         let res = bus.read_memory(addr).wrapping_sub(1);
-        self.write_memory(addr, res);
+        bus.write_memory(addr, res);
         self.assign_negative(res & 128 > 0);
         self.assign_zero(res == 0);
     }
@@ -963,7 +963,7 @@ impl CPU6502 {
             println!("{:#06x} DEC ${:#04x}", self.pc, addr);
         }
         if execute {
-            self.dec(addr as Address);
+            self.dec(bus, addr as Address);
         }
         self.inc_pc(2);
         5
@@ -977,7 +977,7 @@ impl CPU6502 {
         if execute {
             // ZP addressing wraps because it can only address page zero (per the name) rather than carrying to the next page.
             let effective = (addr.wrapping_add(self.idx_x)) as Address;
-            self.dec(effective);
+            self.dec(bus, effective);
         }
         self.inc_pc(2);
         6
@@ -991,7 +991,7 @@ impl CPU6502 {
             println!("{:#06x} DEC ${:#04x}", self.pc, addr);
         }
         if execute {
-            self.dec(addr);
+            self.dec(bus, addr);
         }
         self.inc_pc(3);
         6
@@ -1005,13 +1005,13 @@ impl CPU6502 {
             println!("{:#06x} DEC ${}, X", self.pc, addr);
         }
         if execute {
-            self.dec(addr + self.idx_x as Address);
+            self.dec(bus, addr + self.idx_x as Address);
         }
         self.inc_pc(3);
         7
     }
 
-    fn dex(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+    fn dex(&mut self, _bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} DEX", self.pc);
         }
@@ -1024,7 +1024,7 @@ impl CPU6502 {
         2
     }
 
-    fn dey(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+    fn dey(&mut self, _bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} DEY", self.pc);
         }
@@ -1040,10 +1040,10 @@ impl CPU6502 {
     /// Increment memory by one
     ///
     /// Sets the necessary flags but does *not* increment PC
-    fn inc(&mut self, addr: Address) -> () {
+    fn inc(&mut self, bus: &mut Bus, addr: Address) -> () {
         // XXX Do we need to set Carry?
         let res = bus.read_memory(addr).wrapping_add(1);
-        self.write_memory(addr, res);
+        bus.write_memory(addr, res);
         self.assign_negative(res & 128 > 0);
         self.assign_zero(res == 0);
     }
@@ -1054,7 +1054,7 @@ impl CPU6502 {
             println!("{:#06x} INC ${:#04x}", self.pc, addr);
         }
         if execute {
-            self.inc(addr as Address);
+            self.inc(bus, addr as Address);
         }
         self.inc_pc(2);
         5
@@ -1068,7 +1068,7 @@ impl CPU6502 {
         if execute {
             // ZP addressing wraps because it can only address page zero (per the name) rather than carrying to the next page.
             let effective = (addr.wrapping_add(self.idx_x)) as Address;
-            self.inc(effective);
+            self.inc(bus, effective);
         }
         self.inc_pc(2);
         6
@@ -1082,7 +1082,7 @@ impl CPU6502 {
             println!("{:#06x} INC ${:#04x}", self.pc, addr);
         }
         if execute {
-            self.inc(addr);
+            self.inc(bus, addr);
         }
         self.inc_pc(3);
         6
@@ -1096,13 +1096,13 @@ impl CPU6502 {
             println!("{:#06x} INC ${}, X", self.pc, addr);
         }
         if execute {
-            self.inc(addr + self.idx_x as Address);
+            self.inc(bus, addr + self.idx_x as Address);
         }
         self.inc_pc(3);
         7
     }
 
-    fn inx(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+    fn inx(&mut self, _bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} INX", self.pc);
         }
@@ -1115,7 +1115,7 @@ impl CPU6502 {
         2
     }
 
-    fn iny(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+    fn iny(&mut self, _bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} INY", self.pc);
         }
@@ -1256,7 +1256,7 @@ impl CPU6502 {
             println!("{:#06x} SBC (${:#04X}, X)", self.pc, addr);
         }
         if execute {
-            self.sbc(self.get_indexed_indirect_value(addr));
+            self.sbc(self.get_indexed_indirect_value(bus, addr));
         }
         self.inc_pc(2);
         6
@@ -1269,7 +1269,7 @@ impl CPU6502 {
             println!("{:#06x} SBC (${:#04X}), Y", self.pc, addr);
         }
         if execute {
-            let (val, crossed) = self.get_indirect_indexed_value(addr);
+            let (val, crossed) = self.get_indirect_indexed_value(bus, addr);
             self.sbc(val);
             cycles = if crossed { 6 } else { 5 };
         }
@@ -1388,7 +1388,7 @@ impl CPU6502 {
             println!("{:#06x} AND (${:#04X}, X)", self.pc, addr);
         }
         if execute {
-            self.and(self.get_indexed_indirect_value(addr));
+            self.and(self.get_indexed_indirect_value(bus, addr));
         }
         self.inc_pc(2);
         6
@@ -1400,7 +1400,7 @@ impl CPU6502 {
             println!("{:#06x} AND (${:#04X}), Y", self.pc, addr);
         }
         if execute {
-            let (val, _crossed) = self.get_indirect_indexed_value(addr);
+            let (val, _crossed) = self.get_indirect_indexed_value(bus, addr);
             self.and(val);
         }
         self.inc_pc(2);
@@ -1516,7 +1516,7 @@ impl CPU6502 {
             println!("{:#06x} ORA (${:#04X}, X)", self.pc, addr);
         }
         if execute {
-            self.ora(self.get_indexed_indirect_value(addr));
+            self.ora(self.get_indexed_indirect_value(bus, addr));
         }
         self.inc_pc(2);
         6
@@ -1528,7 +1528,7 @@ impl CPU6502 {
             println!("{:#06x} ORA (${:#04X}), Y", self.pc, addr);
         }
         if execute {
-            let (val, _crossed) = self.get_indirect_indexed_value(addr);
+            let (val, _crossed) = self.get_indirect_indexed_value(bus, addr);
             self.ora(val);
         }
         self.inc_pc(2);
@@ -1644,7 +1644,7 @@ impl CPU6502 {
             println!("{:#06x} EOR (${:#04X}, X)", self.pc, addr);
         }
         if execute {
-            self.eor(self.get_indexed_indirect_value(addr));
+            self.eor(self.get_indexed_indirect_value(bus, addr));
         }
         self.inc_pc(2);
         6
@@ -1657,7 +1657,7 @@ impl CPU6502 {
             println!("{:#06x} EOR (${:#04X}), Y", self.pc, addr);
         }
         if execute {
-            let (val, crossed) = self.get_indirect_indexed_value(addr);
+            let (val, crossed) = self.get_indirect_indexed_value(bus, addr);
             self.eor(val);
             cycles = if crossed { 6 } else { 5 };
         }
@@ -1673,9 +1673,9 @@ impl CPU6502 {
         }
         if execute {
             let (low, high) = bytes_from_double_byte(self.pc + 2);
-            self.push(high);
-            self.push(low);
-            self.push(self.psr | 0b00110000); // The version of PSR pushed to the stack has its B and unnamed flags set
+            self.push(bus, high);
+            self.push(bus, low);
+            self.push(bus, self.psr | 0b00110000); // The version of PSR pushed to the stack has its B and unnamed flags set
             self.assign_interrupt(true);
             let pcl = bus.read_memory(0xFFFE);
             let pch = bus.read_memory(0xFFFF);
@@ -1831,7 +1831,7 @@ impl CPU6502 {
             println!("{:#06x} CMP (${:#04x}, X)", self.pc, addr);
         }
         if execute {
-            self.cmp(self.get_indexed_indirect_value(addr));
+            self.cmp(self.get_indexed_indirect_value(bus, addr));
         }
         self.inc_pc(2);
         6
@@ -1844,7 +1844,7 @@ impl CPU6502 {
             println!("{:#06x} CMP (${:#04x}), Y", self.pc, addr);
         }
         if execute {
-            let (val, crossed) = self.get_indirect_indexed_value(addr);
+            let (val, crossed) = self.get_indirect_indexed_value(bus, addr);
             self.cmp(val);
             cycles = if crossed { 6 } else { 5 };
         }
@@ -1954,16 +1954,16 @@ impl CPU6502 {
 
     // Stack Ops
 
-    fn push(&mut self, value: Byte) {
+    fn push(&mut self, bus: &mut Bus, value: Byte) {
         // This is a constant value added to the SP to get the actual stack address,
         // see page 123 of the MCS6500 Family Programming manual
         let offset_addr: Address = 0x0100;
         let stack_addr = offset_addr + self.sp as Address;
-        self.write_memory(stack_addr, value);
+        bus.write_memory(stack_addr, value);
         self.sp = self.sp.wrapping_sub(1);
     }
 
-    fn pull(&mut self) -> Byte {
+    fn pull(&mut self, bus: &Bus) -> Byte {
         self.sp = self.sp.wrapping_add(1);
         // This is a constant value added to the SP to get the actual stack address,
         // see page 123 of the MCS6500 Family Programming manual
@@ -1977,7 +1977,7 @@ impl CPU6502 {
             println!("{:#06x} PHA", self.pc);
         }
         if execute {
-            self.push(self.accumulator);
+            self.push(bus, self.accumulator);
         }
         self.inc_pc(1);
         3
@@ -1988,7 +1988,7 @@ impl CPU6502 {
             println!("{:#06x} PHP", self.pc);
         }
         if execute {
-            self.push(self.psr | 0b00110000); // B and unnamed flags always set when PHP
+            self.push(bus, self.psr | 0b00110000); // B and unnamed flags always set when PHP
         }
         self.inc_pc(1);
         3
@@ -1999,7 +1999,7 @@ impl CPU6502 {
             println!("{:#06x} PLA", self.pc);
         }
         if execute {
-            self.accumulator = self.pull();
+            self.accumulator = self.pull(bus);
             self.assign_negative(self.accumulator & 128 > 0);
             self.assign_zero(self.accumulator == 0);
         }
@@ -2012,7 +2012,7 @@ impl CPU6502 {
             println!("{:#06x} PLP", self.pc);
         }
         if execute {
-            self.psr = self.pull();
+            self.psr = self.pull(bus);
         }
         self.inc_pc(1);
         4
@@ -2020,7 +2020,7 @@ impl CPU6502 {
 
     // Shifts
 
-    fn asl_a(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+    fn asl_a(&mut self, _bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} ASL A", self.pc);
         }
@@ -2046,7 +2046,7 @@ impl CPU6502 {
             self.assign_carry(bus.read_memory(effective) & 0b10000000 > 0);
             self.assign_negative(result & 128 > 0);
             self.assign_zero(result == 0);
-            self.write_memory(effective, result);
+            bus.write_memory(effective, result);
         }
         self.inc_pc(2);
         5
@@ -2064,7 +2064,7 @@ impl CPU6502 {
             self.assign_carry(bus.read_memory(effective) & 0b10000000 > 0);
             self.assign_negative(result & 128 > 0);
             self.assign_zero(result == 0);
-            self.write_memory(effective, result);
+            bus.write_memory(effective, result);
         }
         self.inc_pc(2);
         6
@@ -2082,7 +2082,7 @@ impl CPU6502 {
             self.assign_carry(bus.read_memory(addr) & 0b10000000 > 0);
             self.assign_negative(result & 128 > 0);
             self.assign_zero(result == 0);
-            self.write_memory(addr, result);
+            bus.write_memory(addr, result);
         }
         self.inc_pc(3);
         6
@@ -2101,13 +2101,13 @@ impl CPU6502 {
             self.assign_carry(bus.read_memory(effective) & 0b10000000 > 0);
             self.assign_negative(result & 128 > 0);
             self.assign_zero(result == 0);
-            self.write_memory(effective, result);
+            bus.write_memory(effective, result);
         }
         self.inc_pc(3);
         7
     }
 
-    fn lsr_a(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+    fn lsr_a(&mut self, _bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} LSR A", self.pc);
         }
@@ -2131,7 +2131,7 @@ impl CPU6502 {
             let res = bus.read_memory(effective) >> 1;
             self.assign_carry(bus.read_memory(effective) & 1 > 0);
             self.assign_negative(false);
-            self.write_memory(effective, res);
+            bus.write_memory(effective, res);
             self.assign_zero(res == 0);
         }
         self.inc_pc(2);
@@ -2149,7 +2149,7 @@ impl CPU6502 {
             let res = bus.read_memory(effective) >> 1;
             self.assign_carry(bus.read_memory(effective) & 1 > 0);
             self.assign_negative(false);
-            self.write_memory(effective, res);
+            bus.write_memory(effective, res);
             self.assign_zero(res == 0);
         }
         self.inc_pc(2);
@@ -2167,7 +2167,7 @@ impl CPU6502 {
             let res = bus.read_memory(addr) >> 1;
             self.assign_carry(bus.read_memory(addr) & 1 > 0);
             self.assign_negative(false);
-            self.write_memory(addr, res);
+            bus.write_memory(addr, res);
             self.assign_zero(res == 0);
         }
         self.inc_pc(3);
@@ -2186,14 +2186,14 @@ impl CPU6502 {
             let res = bus.read_memory(effective) >> 1;
             self.assign_carry(bus.read_memory(effective) & 1 > 0);
             self.assign_negative(false);
-            self.write_memory(effective, res);
+            bus.write_memory(effective, res);
             self.assign_zero(res == 0);
         }
         self.inc_pc(3);
         7
     }
 
-    fn rol_a(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+    fn rol_a(&mut self, _bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} ROL A", self.pc);
         }
@@ -2228,7 +2228,7 @@ impl CPU6502 {
                 res = res | 1;
             }
             self.assign_carry(should_set_carry);
-            self.write_memory(effective, res);
+            bus.write_memory(effective, res);
             self.assign_zero(res == 0);
         }
         self.inc_pc(2);
@@ -2252,7 +2252,7 @@ impl CPU6502 {
                 res = res | 1;
             }
             self.assign_carry(should_set_carry);
-            self.write_memory(effective, res);
+            bus.write_memory(effective, res);
             self.assign_zero(res == 0);
         }
         self.inc_pc(2);
@@ -2276,7 +2276,7 @@ impl CPU6502 {
                 res = res | 1;
             }
             self.assign_carry(should_set_carry);
-            self.write_memory(addr, res);
+            bus.write_memory(addr, res);
             self.assign_zero(res == 0);
         }
         self.inc_pc(3);
@@ -2301,14 +2301,14 @@ impl CPU6502 {
                 res = res | 1;
             }
             self.assign_carry(should_set_carry);
-            self.write_memory(effective, res);
+            bus.write_memory(effective, res);
             self.assign_zero(res == 0);
         }
         self.inc_pc(3);
         7
     }
 
-    fn ror_a(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+    fn ror_a(&mut self, _bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} ROR A", self.pc);
         }
@@ -2343,7 +2343,7 @@ impl CPU6502 {
             }
             self.assign_negative(self.carry_flag());
             self.assign_carry(should_set_carry);
-            self.write_memory(effective, res);
+            bus.write_memory(effective, res);
             self.assign_zero(res == 0);
         }
         self.inc_pc(2);
@@ -2367,7 +2367,7 @@ impl CPU6502 {
             }
             self.assign_negative(self.carry_flag());
             self.assign_carry(should_set_carry);
-            self.write_memory(effective, res);
+            bus.write_memory(effective, res);
             self.assign_zero(res == 0);
         }
         self.inc_pc(2);
@@ -2392,7 +2392,7 @@ impl CPU6502 {
             }
             self.assign_negative(self.carry_flag());
             self.assign_carry(should_set_carry);
-            self.write_memory(effective, res);
+            bus.write_memory(effective, res);
             self.assign_zero(res == 0);
         }
         self.inc_pc(3);
@@ -2417,7 +2417,7 @@ impl CPU6502 {
             }
             self.assign_negative(self.carry_flag());
             self.assign_carry(should_set_carry);
-            self.write_memory(effective, res);
+            bus.write_memory(effective, res);
             self.assign_zero(res == 0);
         }
         self.inc_pc(3);
@@ -2598,8 +2598,8 @@ impl CPU6502 {
         }
         if execute {
             self.inc_pc(2);
-            self.push(self.pch());
-            self.push(self.pcl());
+            self.push(bus, self.pch());
+            self.push(bus, self.pcl());
             self.jmp(addr);
         } else {
             self.inc_pc(3);
@@ -2612,9 +2612,9 @@ impl CPU6502 {
             println!("{:#06x} RTI", self.pc);
         }
         if execute {
-            self.psr = self.pull();
-            let low = self.pull();
-            let high = self.pull();
+            self.psr = self.pull(bus);
+            let low = self.pull(bus);
+            let high = self.pull(bus);
             self.pc = double_byte_from_two_single_bytes(low, high);
         } else {
             self.inc_pc(1);
@@ -2627,8 +2627,8 @@ impl CPU6502 {
             println!("{:#06x} RTS", self.pc);
         }
         if execute {
-            let low = self.pull();
-            let high = self.pull();
+            let low = self.pull(bus);
+            let high = self.pull(bus);
             self.pc = double_byte_from_two_single_bytes(low, high);
         }
         self.inc_pc(1);
@@ -2667,22 +2667,22 @@ impl CPU6502 {
     /// Stores accumulator in addr
     ///
     /// Does *not* increment PC.
-    fn sta(&mut self, addr: Address) {
-        self.write_memory(addr, self.accumulator);
+    fn sta(&mut self, bus: &mut Bus, addr: Address) {
+        bus.write_memory(addr, self.accumulator);
     }
 
     /// Stores X index register in addr
     ///
     /// Does *not* increment PC.
-    fn stx(&mut self, addr: Address) {
-        self.write_memory(addr, self.idx_x);
+    fn stx(&mut self, bus: &mut Bus, addr: Address) {
+        bus.write_memory(addr, self.idx_x);
     }
 
     /// Stores Y index register in addr
     ///
     /// Does *not* increment PC.
-    fn sty(&mut self, addr: Address) {
-        self.write_memory(addr, self.idx_y);
+    fn sty(&mut self, bus: &mut Bus, addr: Address) {
+        bus.write_memory(addr, self.idx_y);
     }
 
     fn lda_imm(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
@@ -2782,7 +2782,7 @@ impl CPU6502 {
             println!("{:#06x} LDA (${:#04x}, X)", self.pc, addr);
         }
         if execute {
-            self.lda(self.get_indexed_indirect_value(addr));
+            self.lda(self.get_indexed_indirect_value(bus, addr));
         }
         self.inc_pc(2);
         6
@@ -2795,7 +2795,7 @@ impl CPU6502 {
             println!("{:#06x} LDA (${:#04x}), Y", self.pc, addr);
         }
         if execute {
-            let (val, crossed) = self.get_indirect_indexed_value(addr);
+            let (val, crossed) = self.get_indirect_indexed_value(bus, addr);
             self.lda(val);
             cycles = if crossed { 6 } else { 5 };
         }
@@ -2953,7 +2953,7 @@ impl CPU6502 {
             println!("{:#06x} STA ${:#04x}", self.pc, addr);
         }
         if execute {
-            self.sta(addr as Address);
+            self.sta(bus, addr as Address);
         }
         self.inc_pc(2);
         3
@@ -2966,7 +2966,7 @@ impl CPU6502 {
         }
         if execute {
             // ZP addressing wraps because it can only address page zero (per the name) rather than carrying to the next page.
-            self.sta((addr.wrapping_add(self.idx_x)) as Address);
+            self.sta(bus, (addr.wrapping_add(self.idx_x)) as Address);
         }
         self.inc_pc(2);
         4
@@ -2980,7 +2980,7 @@ impl CPU6502 {
             println!("{:#06x} STA ${:#04x}", self.pc, addr);
         }
         if execute {
-            self.sta(addr);
+            self.sta(bus, addr);
         }
         self.inc_pc(3);
         4
@@ -2994,7 +2994,7 @@ impl CPU6502 {
             println!("{:#06x} STA ${}, X", self.pc, addr);
         }
         if execute {
-            self.sta(addr + self.idx_x as Address);
+            self.sta(bus, addr + self.idx_x as Address);
         }
         self.inc_pc(3);
         5
@@ -3008,7 +3008,7 @@ impl CPU6502 {
             println!("{:#06x} STA ${}, X", self.pc, addr);
         }
         if execute {
-            self.sta(addr + self.idx_y as Address);
+            self.sta(bus, addr + self.idx_y as Address);
         }
         self.inc_pc(3);
         5
@@ -3020,7 +3020,7 @@ impl CPU6502 {
             println!("{:#06x} STA (${:#04X}, X)", self.pc, addr);
         }
         if execute {
-            self.sta(self.get_indexed_indirect_addr(addr));
+            self.sta(bus, self.get_indexed_indirect_addr(bus, addr));
         }
         self.inc_pc(2);
         6
@@ -3032,8 +3032,8 @@ impl CPU6502 {
             println!("{:#06x} STA (${:#04X}), Y", self.pc, addr);
         }
         if execute {
-            let (effective, _cross) = self.get_indirect_indexed_addr(addr);
-            self.sta(effective);
+            let (effective, _cross) = self.get_indirect_indexed_addr(bus, addr);
+            self.sta(bus, effective);
         }
         self.inc_pc(2);
         6
@@ -3045,7 +3045,7 @@ impl CPU6502 {
             println!("{:#06x} STX ${:#04x}", self.pc, addr);
         }
         if execute {
-            self.stx(addr as Address);
+            self.stx(bus, addr as Address);
         }
         self.inc_pc(2);
         3
@@ -3057,7 +3057,7 @@ impl CPU6502 {
             println!("{:#06x} STX ${}, Y", self.pc, addr);
         }
         if execute {
-            self.stx((addr.wrapping_add(self.idx_y)) as Address);
+            self.stx(bus, (addr.wrapping_add(self.idx_y)) as Address);
         }
         self.inc_pc(2);
         4
@@ -3071,7 +3071,7 @@ impl CPU6502 {
             println!("{:#06x} STX ${:#04x}", self.pc, addr);
         }
         if execute {
-            self.stx(addr);
+            self.stx(bus, addr);
         }
         self.inc_pc(3);
         4
@@ -3083,7 +3083,7 @@ impl CPU6502 {
             println!("{:#06x} STY ${:#04x}", self.pc, addr);
         }
         if execute {
-            self.sty(addr as Address);
+            self.sty(bus, addr as Address);
         }
         self.inc_pc(2);
         3
@@ -3095,7 +3095,7 @@ impl CPU6502 {
             println!("{:#06x} STY ${}, X", self.pc, addr);
         }
         if execute {
-            self.sty((addr.wrapping_add(self.idx_x)) as Address);
+            self.sty(bus, (addr.wrapping_add(self.idx_x)) as Address);
         }
         self.inc_pc(2);
         4
@@ -3109,13 +3109,13 @@ impl CPU6502 {
             println!("{:#06x} STY ${:#04x}", self.pc, addr);
         }
         if execute {
-            self.sty(addr);
+            self.sty(bus, addr);
         }
         self.inc_pc(3);
         4
     }
 
-    fn tax(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+    fn tax(&mut self, _bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} TAX", self.pc);
         }
@@ -3128,7 +3128,7 @@ impl CPU6502 {
         2
     }
 
-    fn tay(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+    fn tay(&mut self, _bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} TAY", self.pc);
         }
@@ -3141,7 +3141,7 @@ impl CPU6502 {
         2
     }
 
-    fn tya(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+    fn tya(&mut self, _bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} TYA", self.pc);
         }
@@ -3154,7 +3154,7 @@ impl CPU6502 {
         2
     }
 
-    fn tsx(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+    fn tsx(&mut self, _bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} TSX", self.pc);
         }
@@ -3167,7 +3167,7 @@ impl CPU6502 {
         2
     }
 
-    fn txa(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+    fn txa(&mut self, _bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} TXA", self.pc);
         }
@@ -3180,7 +3180,7 @@ impl CPU6502 {
         2
     }
 
-    fn txs(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+    fn txs(&mut self, _bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         if disassemble {
             println!("{:#06x} TXS", self.pc);
         }
