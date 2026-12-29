@@ -49,10 +49,14 @@ impl Bus {
     }
 
     pub fn write_memory(&mut self, addr: Address, value: Byte) {
+        // TODO Route to MADSEL depending on address
+        // TODO Error (panic, probably) if attempting to write to ROM
         self.memory[addr as usize] = value;
     }
 
     pub fn bulk_write_memory(&mut self, addr: Address, values: &Vec<Byte>) -> usize {
+        // TODO Route to MADSEL depending on address
+        // TODO Error (panic, probably) if attempting to write to ROM
         let addr = addr as usize;
         let end_addr = addr + values.len();
         if end_addr > self.memory.len() {
@@ -66,12 +70,13 @@ impl Bus {
     }
 
     pub fn read_memory(&self, addr: Address) -> Byte {
+        // TODO Route to MADSEL depending on address
         self.memory[addr as usize]
     }
 
     /// Reads memory bytes from the given range. The start and end are included.
-    /// XXX Maybe return a reference to the memory slice?
     pub fn read_memory_range(&self, addr_start: Address, addr_end: Address) -> &[Byte] {
+        // TODO Route to MADSEL depending on address
         &self.memory[addr_start as usize..(addr_end as usize + 1)]
     }
 }
@@ -81,7 +86,7 @@ pub struct MachineMissileCommand {
     rom_end_addr: usize,
     display_info: DisplayParams,
     bus: Bus,
-    micros_per_cycle: u8,
+    clock_speed_hz: u32,
 }
 
 impl MachineMissileCommand {
@@ -94,7 +99,7 @@ impl MachineMissileCommand {
                 height: 231,
             },
             bus: Bus::new(),
-            micros_per_cycle: 1 / 1_250_000,    // Missile Command CPU was clocked to 1.25MHz
+            clock_speed_hz: 1_250_000,    // Missile Command CPU was clocked to 1.25MHz (compared to 6502 baseline of 1MHz)
         }
     }
 
@@ -106,7 +111,7 @@ impl MachineMissileCommand {
     pub fn load_rom(&mut self, rom_file: &str, start_addr: u16, init_pc: u16) {
         println!("Loading ROM...");
         let bytes = read(rom_file).expect("ROM File could not be read!");
-        self.rom_end_addr = self.cpu.bulk_write_memory(start_addr, &bytes);
+        self.rom_end_addr = self.bus.bulk_write_memory(start_addr, &bytes);
         self.cpu.set_execution_address(start_addr);
         println!(
             "{:#06x} bytes of ROM loaded, starting at address {:#06x}...",
@@ -133,9 +138,9 @@ impl MachineMissileCommand {
     pub fn frame_buffer(&self) -> Vec<MissileCommandDisplayColour> {
         // Grab our array slices; references keeps the memory impact relatively small, whilst also allowing us not to
         // have to call `read_memory` numerous times later (though those calls would likely be inlined anyway).
-        let third_bit_last_32_lines = self.cpu.read_memory_range(0x0200, 0x05FF);
-        let main_vram = self.cpu.read_memory_range(0x0640, 0x3FFF);
-        let palette = self.cpu.read_memory_range(0x4B00, 0x4B07);
+        let third_bit_last_32_lines = self.bus.read_memory_range(0x0200, 0x05FF);
+        let main_vram = self.bus.read_memory_range(0x0640, 0x3FFF);
+        let palette = self.bus.read_memory_range(0x4B00, 0x4B07);
 
         let pixels_per_bit = 4;
         let pixel_number_last_16 = (self.display_info.height - 16) * self.display_info.width;
@@ -183,7 +188,7 @@ impl MachineMissileCommand {
     /// Intended for debug purposes, returns the raw content of the 8-byte colour palette
     /// TODO This should go on the Bus
     pub fn colour_palette(&self) -> &[Byte] {
-        self.cpu.read_memory_range(0x4B00, 0x4B07)
+        self.bus.read_memory_range(0x4B00, 0x4B07)
     }
 }
 
@@ -209,13 +214,13 @@ mod tests {
         let palette: Vec<Byte> = vec![
             0b00001110, 0b00001000, 0b00001000, 0b00000010, 0b00000010, 0b00000100, 0b00000100,
         ];
-        machine.cpu.bulk_write_memory(0x4B00, &palette);
+        machine.bus.bulk_write_memory(0x4B00, &palette);
         // Now insert the pixel colour indexes; first pixel on each of the first few rows
         // Each one indexes a different colour in our palette.
-        machine.cpu.write_memory(0x0640, 0b00000000);
-        machine.cpu.write_memory(0x0640 + 256 / 4, 0b00000001);
-        machine.cpu.write_memory(0x0640 + 512 / 4, 0b00010000);
-        machine.cpu.write_memory(0x0640 + 768 / 4, 0b00010011);
+        machine.bus.write_memory(0x0640, 0b00000000);
+        machine.bus.write_memory(0x0640 + 256 / 4, 0b00000001);
+        machine.bus.write_memory(0x0640 + 512 / 4, 0b00010000);
+        machine.bus.write_memory(0x0640 + 768 / 4, 0b00010011);
 
         let pixels = machine.frame_buffer();
         assert_eq!(
@@ -268,27 +273,27 @@ mod tests {
             0b00001110, 0b00001000, 0b00001000, 0b00001000, 0b00000010, 0b00000100, 0b00000100,
             0b00000010,
         ];
-        machine.cpu.bulk_write_memory(0x4B00, &palette);
+        machine.bus.bulk_write_memory(0x4B00, &palette);
         // Now insert the pixel colour indexes; first pixel on each of the first few rows
         // Each one indexes a different colour in our palette.
         machine
-            .cpu
+            .bus
             .write_memory(0x0640 + (256 * 199) / 4, 0b00000001); // 2
         machine
-            .cpu
+            .bus
             .write_memory(0x0640 + (256 * 199 + 128) / 4, 0b00010000); // 4
         machine
-            .cpu
+            .bus
             .write_memory(0x0640 + (256 * 215) / 4, 0b00010001); // 6
         machine
-            .cpu
+            .bus
             .write_memory(0x0640 + (256 * 215 + 128) / 4, 0b00000001); // 2
 
         // This memory block contains the third-bits of the last 32 lines
-        machine.cpu.write_memory(0x0200, 0b00000000); // first one on the 32nd line from the end
-        machine.cpu.write_memory(0x0220, 0b00000001); // centre of the 32nd line from the end
-        machine.cpu.write_memory(0x0201, 0b00000001); // first one on the 16th line from the end
-        machine.cpu.write_memory(0x0221, 0b00000001); // centre of the 16th line from the end
+        machine.bus.write_memory(0x0200, 0b00000000); // first one on the 32nd line from the end
+        machine.bus.write_memory(0x0220, 0b00000001); // centre of the 32nd line from the end
+        machine.bus.write_memory(0x0201, 0b00000001); // first one on the 16th line from the end
+        machine.bus.write_memory(0x0221, 0b00000001); // centre of the 16th line from the end
 
         let pixels = machine.frame_buffer();
         assert_eq!(

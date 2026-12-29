@@ -2,8 +2,7 @@
 use raylib::prelude::*;
 
 use crate::machine_layer::{
-    MachineMissileCommand, MissileCommandConfig, MissileCommandDisplayColour,
-    MissileCommandLanguage,
+    MachineMissileCommand, MissileCommandDisplayColour,
 };
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -29,29 +28,17 @@ impl TryFrom<u8> for RunMode {
 
 pub struct EmulatorHost {
     machine: MachineMissileCommand,
-    dips: MissileCommandConfig,
 }
 
 impl EmulatorHost {
     pub fn new() -> Self {
         Self {
             machine: MachineMissileCommand::new(),
-            dips: MissileCommandConfig {
-                cocktail_cab: false,
-                bonus_cities: 2,
-                trackball_large_input: false,
-                bonus_credit: false,
-                starting_cities: 3,
-                language: MissileCommandLanguage::ENGLISH,
-                coin_config: 3,
-                coins_per_play: 1,
-            },
         }
     }
 
     pub fn init(&mut self, rom_file: &str, exec_from: u16) {
         self.machine.load_rom(rom_file, 0, exec_from);
-        self.machine.load_dip_config(self.dips);
     }
 
     pub fn run(&mut self, run_mode: RunMode, include_disassembly: bool) {
@@ -103,7 +90,6 @@ impl EmulatorHost {
         while !exec_done && !rl.window_should_close() {
             exec_done = self.machine.run_iteration(true, include_disassembly);
             let frame = self.machine.frame_buffer();
-            let non_gfx_output = self.machine.poll_output_data();
             self.render(&frame, &mut rl, &thread, &mut render_image, &mut render_texture);
         }
         // TODO Play sounds
