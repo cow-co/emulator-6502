@@ -1,4 +1,4 @@
-mod emulator_layer;
+mod cpu_layer;
 mod host_layer;
 mod machine_layer;
 
