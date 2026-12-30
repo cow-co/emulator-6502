@@ -548,12 +548,10 @@ impl CPU6502 {
             ],
         }
     }
+    
+    /// Executes a reset of the CPU, sending PC (back) to where the start of the program is.
+    pub fn restart(&mut self, bus: &Bus) {
 
-    /// This is for external code to indirectly set the program counter; intended for use in cases where the
-    /// executable is loaded into memory at a non-zero base address.
-    pub fn set_execution_address(&mut self, exec_addr: Address) {
-        self.pc = exec_addr;
-        self.execution_start = exec_addr;
     }
 
     pub fn run_instruction(&mut self, bus: &mut Bus, execute_mode: bool, include_disassembly: bool) -> u32 {

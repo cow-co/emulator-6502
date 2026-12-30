@@ -10,8 +10,6 @@ use crate::host_layer::RunMode;
 #[command(version, about, long_about = None)]
 struct Args {
     file: String,
-    #[arg(default_value_t = 0)]
-    start_from: u16,
     #[arg(short, long)]
     execute_mode: u8,
     #[arg(short, long)]
@@ -22,10 +20,10 @@ fn main() {
     let args = Args::parse();
     let run_mode = RunMode::try_from(args.execute_mode).expect("Execution mode is invalid! Must be 0 (only disassemble), 1 (execute but without I/O), or 2 (execute with I/O).");
     println!(
-        "Running emulation with ROM file {} from address {} and execute mode set to {:?}, with displaying disassembly set to {:?}...",
-        args.file, args.start_from, run_mode, args.include_disassembly
+        "Running emulation with ROM file {} and execute mode set to {:?}, with displaying disassembly set to {:?}...",
+        args.file, run_mode, args.include_disassembly
     );
     let mut host = host_layer::EmulatorHost::new();
-    host.init(args.file.as_str(), args.start_from); // NOTE: Missile command START is at 0x5001
+    host.init(args.file.as_str());
     host.run(run_mode, args.include_disassembly);
 }

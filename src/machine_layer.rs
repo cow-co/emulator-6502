@@ -9,8 +9,21 @@ use std::{
 
 #[derive(Clone, Copy)]
 pub struct DisplayParams {
-    pub width: i32,
-    pub height: i32,
+    width: u16,
+    height: u16,
+    refresh_rate: u32,
+}
+
+impl DisplayParams {
+    pub fn width(&self) -> u16 {
+        self.width
+    }
+    pub fn height(&self) -> u16 {
+        self.height
+    }
+    pub fn refresh_rate(&self) -> u32 {
+        self.refresh_rate
+    }
 }
 
 /// Missile command used an RGB colour palette, but only
@@ -20,6 +33,17 @@ pub struct MissileCommandDisplayColour {
     pub red: bool,
     pub green: bool,
     pub blue: bool,
+}
+
+impl MissileCommandDisplayColour {
+    pub fn to_rgba(&self) -> (u8, u8, u8, u8) {
+        (
+            if self.red { 0 } else { 255 }, 
+            if self.green { 0 } else { 255 }, 
+            if self.blue { 0 } else { 255 }, 
+            255
+        )
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -97,6 +121,7 @@ impl MachineMissileCommand {
             display_info: DisplayParams {
                 width: 256,
                 height: 231,
+                refresh_rate: 60,
             },
             bus: Bus::new(),
             clock_speed_hz: 1_250_000,    // Missile Command CPU was clocked to 1.25MHz (compared to 6502 baseline of 1MHz)
@@ -108,23 +133,24 @@ impl MachineMissileCommand {
     }
 
     /// Loads the given file into memory at the location the machine requires (which is generally machine-dependent)
-    pub fn load_rom(&mut self, rom_file: &str, start_addr: u16, init_pc: u16) {
+    pub fn load_rom(&mut self, rom_file: &str, start_addr: u16) {
         println!("Loading ROM...");
         let bytes = read(rom_file).expect("ROM File could not be read!");
         self.rom_end_addr = self.bus.bulk_write_memory(start_addr, &bytes);
-        self.cpu.set_execution_address(start_addr);
+        self.cpu.restart(&self.bus);
         println!(
             "{:#06x} bytes of ROM loaded, starting at address {:#06x}...",
             bytes.len(),
             start_addr
         );
-        self.cpu.set_execution_address(init_pc);
     }
 
-    /// Runs an iteration of the emulation, keeping the cycle time roughly the same as the real cpu.
+    /// Runs one frame of the emulation, keeping the cycle time roughly the same as the real cpu. In short, 
+    /// it runs one frame's worth of instructions in the CPU, including handling any NMIs or IRQs.
+    /// Note that this means it is the caller's responsibility to ensure the framerate is kept to the value 
+    /// required. 
     /// Returns whether the program is complete.
-    /// NOTE IRQ routine at 0x7B2A, and RESET routine at 0x7B4B
-    pub fn run_iteration(&mut self, execute_mode: bool, include_disassembly: bool) -> bool {
+    pub fn run_frame(&mut self, execute_mode: bool, include_disassembly: bool) -> bool {
         false
     }
 

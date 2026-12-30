@@ -37,8 +37,8 @@ impl EmulatorHost {
         }
     }
 
-    pub fn init(&mut self, rom_file: &str, exec_from: u16) {
-        self.machine.load_rom(rom_file, 0, exec_from);
+    pub fn init(&mut self, rom_file: &str) {
+        self.machine.load_rom(rom_file, 0);
     }
 
     pub fn run(&mut self, run_mode: RunMode, include_disassembly: bool) {
@@ -52,7 +52,7 @@ impl EmulatorHost {
     fn run_simple(&mut self, execute_mode: bool, include_disassembly: bool) {
         let mut exec_done = false;
         while !exec_done {
-            exec_done = self.machine.run_iteration(execute_mode, include_disassembly);
+            exec_done = self.machine.run_frame(execute_mode, include_disassembly);
             if exec_done {
                 println!("EXEC COMPLETE");
             }
@@ -63,19 +63,21 @@ impl EmulatorHost {
     fn run_full(&mut self, include_disassembly: bool) {
         let (mut rl, thread) = raylib::init()
             .size(
-                self.machine.display_params().width.into(),
-                self.machine.display_params().height.into(),
+                self.machine.display_params().width().into(),
+                self.machine.display_params().height().into(),
             )
             .title("Missile Command")
             .build();
+
+        rl.set_target_fps(self.machine.display_params().refresh_rate());
 
         // By taking the owned image from `GenImageColor()` and passing it to `Image` (via `from_raw()`),
         // we wrap the freeing of the image buffer from the former, in the Drop trait of the latter. This gives us relative
         // safety, despite `GenImageColor()` itself being unsafe.
         let mut render_image = unsafe {
             Image::from_raw(ffi::GenImageColor(
-                self.machine.display_params().width.into(),
-                self.machine.display_params().height.into(),
+                self.machine.display_params().width().into(),
+                self.machine.display_params().height().into(),
                 Color::BLACK,
             ))
         };
@@ -88,31 +90,19 @@ impl EmulatorHost {
             println!("{:010b}", byte);
         }
         while !exec_done && !rl.window_should_close() {
-            exec_done = self.machine.run_iteration(true, include_disassembly);
+            exec_done = self.machine.run_frame(true, include_disassembly);
             let frame = self.machine.frame_buffer();
             self.render(&frame, &mut rl, &thread, &mut render_image, &mut render_texture);
         }
-        // TODO Play sounds
-        // TODO Get keyboard input
-        // TODO Send input to game
     }
 
     fn render(&self, framebuffer: &Vec<MissileCommandDisplayColour>, rl: &mut RaylibHandle, thread: &RaylibThread, render_img: &mut Image, render_texture: &mut Texture2D) {
-        for y in 0..self.machine.display_params().height {
-            for x in 0..self.machine.display_params().width {
-                let pixel_index = (self.machine.display_params().width * y + x) as usize;
-                let pix_colour = &framebuffer[pixel_index];
-                let rl_colour = Color {
-                    //r: if pix_colour.red { 0 } else { 255 },
-                    // g: if pix_colour.green { 0 } else { 255 },
-                    // b: if pix_colour.blue { 0 } else { 255 },
-                    // XXX Just for testing, to check that the pixel buffer renders correctly
-                    r: 255, 
-                    g: 0, 
-                    b: 0, 
-                    a: 255,
-                };
-                render_img.draw_pixel(x, y, rl_colour);
+        for y in 0..self.machine.display_params().height() {
+            for x in 0..self.machine.display_params().width() {
+                let pixel_index = (self.machine.display_params().width() * y + x) as usize;
+                let (r, g, b, a) = framebuffer[pixel_index].to_rgba();
+                let rl_colour = Color {r, g, b, a};
+                render_img.draw_pixel(x.into(), y.into(), rl_colour);
             }
         }
         // `render_img.data()` points to `width*height*sizeof(Color)=4` bytes that raylib owns 
@@ -122,7 +112,7 @@ impl EmulatorHost {
         let pixels = unsafe {
             std::slice::from_raw_parts(
                 render_img.data() as *const u8,
-                (self.machine.display_params().width * self.machine.display_params().height * 4) as usize,
+                (self.machine.display_params().width() * self.machine.display_params().height() * 4) as usize,
             )
         };
         render_texture.update_texture(pixels).unwrap();
