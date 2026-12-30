@@ -83,16 +83,18 @@ impl Default for TrackballDisplacement {
 #[derive(Clone, Copy)]
 pub struct Bus {
     memory: [Byte; 65536], // The 650X series can address 65K of memory
+    pub irq_pending: bool,
 }
 
 impl Bus {
     pub fn new() -> Self {
-        Self { memory: [0; 65536] }
+        Self { memory: [0; 65536], irq_pending: false }
     }
 
     /// Writes a single byte to the given memory address.
     /// This handles all the Missile Command-specific quirks of memory access; including
-    /// folding the address down into the 0x7FFF range, and routing to MADSEL where appropriate.
+    /// folding the address down into the 0x7FFF range (only the low 15 bits of addresses are actually used), 
+    /// and routing to MADSEL where appropriate.
     pub fn write_memory(&mut self, addr: Address, value: Byte) {
         // TODO Route to MADSEL depending on address
         // TODO Error (panic, probably) if attempting to write to ROM
@@ -122,7 +124,8 @@ impl Bus {
 
     /// Reads a single byte from the given memory address.
     /// This handles all the Missile Command-specific quirks of memory access; including
-    /// folding the address down into the 0x7FFF range, and routing to MADSEL where appropriate.
+    /// folding the address down into the 0x7FFF range (only the low 15 bits of addresses are actually used), 
+    /// and routing to MADSEL where appropriate.
     pub fn read_memory(&self, addr: Address) -> Byte {
         // TODO Route to MADSEL depending on address
 
@@ -183,7 +186,7 @@ impl MachineMissileCommand {
         );
     }
 
-    /// Runs one frame of the emulation, keeping the cycle time roughly the same as the real cpu. In short,
+    /// Runs one frame of the emulation. In short,
     /// it runs one frame's worth of instructions in the CPU, including handling any NMIs or IRQs.
     /// Note that this means it is the caller's responsibility to ensure the framerate is kept to the value
     /// required.
@@ -193,7 +196,7 @@ impl MachineMissileCommand {
         // of the CRT display, we want to handle this scanline-by-scanline in order to get the most accurate 
         // emulation of the machine's behaviour.
         for _ in 0..self.display_info.scanlines() {
-            
+            self.cpu.service_irq(&mut self.bus);
         }
         false
     }

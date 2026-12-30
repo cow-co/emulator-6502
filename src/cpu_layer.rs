@@ -559,6 +559,22 @@ impl CPU6502 {
         self.pc = double_byte_from_two_single_bytes(pcl, pch);
     }
 
+    /// Jumps to an IRQ routine, if any IRQs are pending, respecting the value of the interrupt-disabled flag.
+    pub fn service_irq(&mut self, bus: &mut Bus) {
+        if bus.irq_pending && !self.interrupt_flag() {
+            let pcl = bus.read_memory(0xFFFE);
+            let pch = bus.read_memory(0xFFFF);
+            self.pc = double_byte_from_two_single_bytes(pcl, pch);
+        }
+    }
+
+    /// Jumps to the NMI routine
+    pub fn service_nmi(&mut self, bus: &mut Bus) {
+        let pcl = bus.read_memory(0xFFFA);
+        let pch = bus.read_memory(0xFFFB);
+        self.pc = double_byte_from_two_single_bytes(pcl, pch);
+    }
+
     pub fn run_instruction(
         &mut self,
         bus: &mut Bus,
@@ -620,6 +636,10 @@ impl CPU6502 {
 
     fn zero_flag(&self) -> bool {
         self.psr & 0b00000010 > 0
+    }
+
+    fn interrupt_flag(&self) -> bool {
+        self.psr & 0b00000100 > 0
     }
 
     fn decimal_flag(&self) -> bool {
@@ -956,7 +976,6 @@ impl CPU6502 {
     ///
     /// Sets the necessary flags but does *not* increment PC
     fn dec(&mut self, bus: &mut Bus, addr: Address) -> () {
-        // XXX Assign carry?
         let res = bus.read_memory(addr).wrapping_sub(1);
         bus.write_memory(addr, res);
         self.assign_negative(res & 128 > 0);
@@ -1047,7 +1066,6 @@ impl CPU6502 {
     ///
     /// Sets the necessary flags but does *not* increment PC
     fn inc(&mut self, bus: &mut Bus, addr: Address) -> () {
-        // XXX Do we need to set Carry?
         let res = bus.read_memory(addr).wrapping_add(1);
         bus.write_memory(addr, res);
         self.assign_negative(res & 128 > 0);
@@ -1682,10 +1700,8 @@ impl CPU6502 {
             self.push(bus, high);
             self.push(bus, low);
             self.push(bus, self.psr | 0b00110000); // The version of PSR pushed to the stack has its B and unnamed flags set
+            self.service_irq(bus);
             self.assign_interrupt(true);
-            let pcl = bus.read_memory(0xFFFE);
-            let pch = bus.read_memory(0xFFFF);
-            self.pc = double_byte_from_two_single_bytes(pcl, pch);
         } else {
             self.inc_pc(1);
         }

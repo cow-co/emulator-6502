@@ -16,3 +16,9 @@ The emulator (like my Space Invaders/8080 emulator) has a three-tier design, com
   - This serves as the bridge between the actual physical world (where the emulator is being run on modern hardware, with a mouse and keyboard for input) and the emulated world.
   - Most of this layer is concerned with translating between Raylib (the windowing, audio, and I/O library I'm using) and the emulator itself.
 
+## Other Notes
+
+- The actual low-level specifics of how the peripheral hardware chips (eg. the 6520) worked is not modeled
+  - Their _outcomes_ are, but I'm not modeling the 6520 etc to the same fidelity as the 6502 itself.
+  - Instead, they're all taken under the banner of the "Bus" component.
+
