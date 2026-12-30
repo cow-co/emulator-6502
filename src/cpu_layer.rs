@@ -551,7 +551,7 @@ impl CPU6502 {
 
     /// Executes a reset of the CPU, sending PC (back) to where the start of the program is.
     pub fn restart(&mut self, bus: &Bus) {
-        // For more on RESET and other interrupt-like vectors, see the 6500 series manual and 
+        // For more on RESET and other interrupt-like vectors, see the 6500 series manual and
         // https://www.pagetable.com/94
         self.assign_interrupt(true);
         let pcl = bus.read_memory(0xFFFC);
@@ -581,7 +581,7 @@ impl CPU6502 {
         execute_mode: bool,
         include_disassembly: bool,
     ) -> u32 {
-        let instr_byte = bus.read_memory(self.pc);
+        let instr_byte = bus.load_instruction(self.pc);
         (self.instructions[instr_byte as usize])(self, bus, execute_mode, include_disassembly)
     }
 

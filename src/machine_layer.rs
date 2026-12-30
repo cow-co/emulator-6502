@@ -1,8 +1,5 @@
 use crate::cpu_layer::{Address, Byte, CPU6502};
-use std::{
-    fmt,
-    fs::read,
-};
+use std::{fmt, fs::read};
 
 // TODO Potentially pull out the bus, display, lang, etc stuff out into a submodule of the machine_layer module.
 
@@ -84,9 +81,19 @@ impl Default for TrackballDisplacement {
     }
 }
 
+#[derive(Debug, Clone)]
+struct MemoryAccessError;
+
+impl fmt::Display for MemoryAccessError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "Invalid memory access!")
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct Bus {
     memory: [Byte; 65536], // The 650X series can address 65K of memory
+    madsel_active: bool,
     pub irq_pending: bool,
     pub watchdog_counter: u32,
     pub is_in_vblank: bool,
@@ -94,20 +101,41 @@ pub struct Bus {
 
 impl Bus {
     pub fn new() -> Self {
-        Self { memory: [0; 65536], irq_pending: false, watchdog_counter: 0, is_in_vblank: false, }
+        Self {
+            memory: [0; 65536],
+            madsel_active: false,
+            irq_pending: false,
+            watchdog_counter: 0,
+            is_in_vblank: false,
+        }
     }
 
     /// Writes a single byte to the given memory address.
     /// This handles all the Missile Command-specific quirks of memory access; including
-    /// folding the address down into the 0x7FFF range (only the low 15 bits of addresses are actually used), 
+    /// folding the address down into the 0x7FFF range (only the low 15 bits of addresses are actually used),
     /// and routing to MADSEL where appropriate.
     pub fn write_memory(&mut self, addr: Address, value: Byte) {
         // TODO Route to MADSEL depending on address
-        // TODO Error (panic, probably) if attempting to write to ROM
 
         // Memory accesses are folded down into the first 0x7FFF bytes; the rest being a RAM mirror
         match addr & 0x7FFF {
-            _ => self.memory[addr as usize] = value,
+            // Watchdog circuit reset
+            0x4C00 => {
+                self.watchdog_counter = 0;
+                self.memory[addr as usize] = value;
+            }
+            // Acknowledge interrupt
+            0x4D00 => {
+                self.irq_pending = false;
+                self.memory[addr as usize] = value;
+            }
+            0x5000..0x7FFF => {
+                // TODO unit test for this
+                panic!("Attempted to write to ROM!");
+            },
+            _ => {
+                self.memory[addr as usize] = value;
+            },
         }
     }
 
@@ -130,7 +158,7 @@ impl Bus {
 
     /// Reads a single byte from the given memory address.
     /// This handles all the Missile Command-specific quirks of memory access; including
-    /// folding the address down into the 0x7FFF range (only the low 15 bits of addresses are actually used), 
+    /// folding the address down into the 0x7FFF range (only the low 15 bits of addresses are actually used),
     /// and routing to MADSEL where appropriate.
     pub fn read_memory(&self, addr: Address) -> Byte {
         // TODO Route to MADSEL depending on address
@@ -149,6 +177,16 @@ impl Bus {
     pub fn read_memory_range(&self, addr_start: Address, addr_end: Address) -> &[Byte] {
         &self.memory[addr_start as usize..(addr_end as usize + 1)]
     }
+
+    /// Reads an instruction from memory.
+    /// Essentially the same as `read_memory()`, except this enables/disables MADSEL 
+    /// as appropriate for the instruction.
+    /// See https://6502disassembly.com/va-missile-command/videomem.html for more on MADSEL.
+    pub fn load_instruction(&mut self, addr: Address) -> Byte {
+        let opcode = self.read_memory(addr);
+        self.madsel_active = opcode == 0x81 || opcode == 0xA1;
+        opcode
+    }
 }
 
 pub struct MachineMissileCommand {
@@ -157,8 +195,8 @@ pub struct MachineMissileCommand {
     display_info: DisplayParams,
     bus: Bus,
     clock_speed_hz: u32,
-    cycles_remaining: i32,  // Number of cycles we've over-/under-shot for each scanline; this is how we ensure we keep as close as possible to real timings
-    watchdog_reboot_count: u32,   // Missile Command reboots the system if the watchdog counter reaches this value.
+    cycles_remaining: i32, // Number of cycles we've over-/under-shot for each scanline; this is how we ensure we keep as close as possible to real timings
+    watchdog_reboot_count: u32, // Missile Command reboots the system if the watchdog counter reaches this value.
 }
 
 impl MachineMissileCommand {
@@ -212,7 +250,7 @@ impl MachineMissileCommand {
     /// Returns whether the program is complete.
     pub fn run_frame(&mut self, execute_mode: bool, include_disassembly: bool) -> bool {
         // Since interrupts are timed according to the progress of the rasteriser along the scanlines
-        // of the CRT display, we want to handle this scanline-by-scanline in order to get the most accurate 
+        // of the CRT display, we want to handle this scanline-by-scanline in order to get the most accurate
         // emulation of the machine's behaviour.
         let cycles_per_frame = self.clock_speed_hz / self.display_info.refresh_rate();
         for scanline in 0..self.display_info.scanlines() {
@@ -224,13 +262,17 @@ impl MachineMissileCommand {
             }
 
             // Each scanline should get an even (ish) share of our available cycle budget
-            let scanline_start_cycle_num = scanline * cycles_per_frame / self.display_info.scanlines();
-            let scanline_end_cycle_num = (scanline+1) * cycles_per_frame / self.display_info.scanlines();
+            let scanline_start_cycle_num =
+                scanline * cycles_per_frame / self.display_info.scanlines();
+            let scanline_end_cycle_num =
+                (scanline + 1) * cycles_per_frame / self.display_info.scanlines();
             // We shouldn't get any over/underflow really (and if so, a panic is appropriate anyway)
             self.cycles_remaining += (scanline_end_cycle_num - scanline_start_cycle_num) as i32;
             while self.cycles_remaining > 0 {
                 self.cpu.service_irq(&mut self.bus);
-                let cycle_count = self.cpu.run_instruction(&mut self.bus, execute_mode, include_disassembly);
+                let cycle_count =
+                    self.cpu
+                        .run_instruction(&mut self.bus, execute_mode, include_disassembly);
                 self.cycles_remaining -= cycle_count as i32;
             }
 
