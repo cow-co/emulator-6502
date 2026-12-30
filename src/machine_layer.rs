@@ -54,7 +54,7 @@ pub enum MissileCommandLanguage {
     SPANISH = 3,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct TrackballDisplacement {
     x: u8, // Note: must be restricted to 4 bits, otherwise it gets truncated to that width
     y: u8, // Note: must be restricted to 4 bits, otherwise it gets truncated to that width
