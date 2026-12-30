@@ -70,6 +70,8 @@ impl EmulatorHost {
             .build();
 
         rl.set_target_fps(self.machine.display_params().refresh_rate());
+        // Since we use the mouse for the trackball inputs, let's make sure it doesn't go off the sides of the window
+        rl.disable_cursor();
 
         // By taking the owned image from `GenImageColor()` and passing it to `Image` (via `from_raw()`),
         // we wrap the freeing of the image buffer from the former, in the Drop trait of the latter. This gives us relative
@@ -84,11 +86,6 @@ impl EmulatorHost {
         let mut render_texture = rl.load_texture_from_image(&thread, &render_image).unwrap();
 
         let mut exec_done = false;
-        let palette = self.machine.colour_palette();
-        println!("Colour palette starts as: ");
-        for byte in palette {
-            println!("{:010b}", byte);
-        }
         while !exec_done && !rl.window_should_close() {
             exec_done = self.machine.run_frame(true, include_disassembly);
             let frame = self.machine.frame_buffer();

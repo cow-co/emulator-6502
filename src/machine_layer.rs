@@ -54,10 +54,16 @@ pub enum MissileCommandLanguage {
     SPANISH = 3,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub struct TrackballDisplacement {
     x: u8, // Note: must be restricted to 4 bits, otherwise it gets truncated to that width
     y: u8, // Note: must be restricted to 4 bits, otherwise it gets truncated to that width
+}
+
+impl Default for TrackballDisplacement {
+    fn default() -> Self {
+        Self {x: 0, y: 0}
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -72,15 +78,25 @@ impl Bus {
         }
     }
 
+    /// Writes a single byte to the given memory address.
+    /// This handles all the Missile Command-specific quirks of memory access; including 
+    /// folding the address down into the 0x7FFF range, and routing to MADSEL where appropriate.
     pub fn write_memory(&mut self, addr: Address, value: Byte) {
         // TODO Route to MADSEL depending on address
         // TODO Error (panic, probably) if attempting to write to ROM
-        self.memory[addr as usize] = value;
+
+        // Memory accesses are folded down into the first 0x7FFF bytes; the rest being a RAM mirror
+        match addr & 0x7FFF {
+
+            _ => self.memory[addr as usize] = value,
+        }
     }
 
+    /// Writes a chunk of memory
+    /// Note: This is intended really only for initial loading of the memory (from a ROM file); as such, it does 
+    /// not do the same checking of addresses that `write_memory()` does. Do not use this where you want an actually 
+    /// accurate replication of how memory access worked in Missile Command.
     pub fn bulk_write_memory(&mut self, addr: Address, values: &Vec<Byte>) -> usize {
-        // TODO Route to MADSEL depending on address
-        // TODO Error (panic, probably) if attempting to write to ROM
         let addr = addr as usize;
         let end_addr = addr + values.len();
         if end_addr > self.memory.len() {
@@ -93,14 +109,20 @@ impl Bus {
         end_addr
     }
 
+    /// Reads a single byte from the given memory address.
+    /// This handles all the Missile Command-specific quirks of memory access; including 
+    /// folding the address down into the 0x7FFF range, and routing to MADSEL where appropriate.
     pub fn read_memory(&self, addr: Address) -> Byte {
         // TODO Route to MADSEL depending on address
         self.memory[addr as usize]
     }
 
     /// Reads memory bytes from the given range. The start and end are included.
+    /// Note: This is intended really only for debugging; as such, it does 
+    /// not do the same checking of addresses that `read_memory()` does. Do not use this where you want an actually 
+    /// accurate replication of how memory access worked in Missile Command. Notably, it does not 
+    /// replicate the MADSEL handling.
     pub fn read_memory_range(&self, addr_start: Address, addr_end: Address) -> &[Byte] {
-        // TODO Route to MADSEL depending on address
         &self.memory[addr_start as usize..(addr_end as usize + 1)]
     }
 }
@@ -209,12 +231,6 @@ impl MachineMissileCommand {
             }
         }
         colours
-    }
-
-    /// Intended for debug purposes, returns the raw content of the 8-byte colour palette
-    /// TODO This should go on the Bus
-    pub fn colour_palette(&self) -> &[Byte] {
-        self.bus.read_memory_range(0x4B00, 0x4B07)
     }
 }
 
