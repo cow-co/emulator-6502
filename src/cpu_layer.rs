@@ -1,5 +1,5 @@
-use std::fmt;
 use crate::machine_layer::Bus;
+use std::fmt;
 
 // These type aliases allow us to be more explicit about our intent.
 pub type Byte = u8;
@@ -548,21 +548,29 @@ impl CPU6502 {
             ],
         }
     }
-    
+
     /// Executes a reset of the CPU, sending PC (back) to where the start of the program is.
     pub fn restart(&mut self, bus: &Bus) {
-
+        // For more on RESET and other interrupt-like vectors, see the 6500 series manual and 
+        // https://www.pagetable.com/94
+        self.assign_interrupt(true);
+        let pcl = bus.read_memory(0xFFFC);
+        let pch = bus.read_memory(0xFFFD);
+        self.pc = double_byte_from_two_single_bytes(pcl, pch);
     }
 
-    pub fn run_instruction(&mut self, bus: &mut Bus, execute_mode: bool, include_disassembly: bool) -> u32 {
+    pub fn run_instruction(
+        &mut self,
+        bus: &mut Bus,
+        execute_mode: bool,
+        include_disassembly: bool,
+    ) -> u32 {
         let instr_byte = bus.read_memory(self.pc);
         (self.instructions[instr_byte as usize])(self, bus, execute_mode, include_disassembly)
     }
 
     pub fn execution_complete(&self, program_end_addr: usize) -> bool {
-        self.execution_complete
-            || self.pc as usize > program_end_addr
-            || self.pc as usize >= 65535
+        self.execution_complete || self.pc as usize > program_end_addr || self.pc as usize >= 65535
     }
 
     /// For use with the X register

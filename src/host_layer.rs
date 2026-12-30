@@ -1,9 +1,6 @@
-
 use raylib::prelude::*;
 
-use crate::machine_layer::{
-    MachineMissileCommand, MissileCommandDisplayColour,
-};
+use crate::machine_layer::{MachineMissileCommand, MissileCommandDisplayColour};
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(u8)]
@@ -89,38 +86,47 @@ impl EmulatorHost {
         while !exec_done && !rl.window_should_close() {
             exec_done = self.machine.run_frame(true, include_disassembly);
             let frame = self.machine.frame_buffer();
-            self.render(&frame, &mut rl, &thread, &mut render_image, &mut render_texture);
+            self.render(
+                &frame,
+                &mut rl,
+                &thread,
+                &mut render_image,
+                &mut render_texture,
+            );
         }
     }
 
-    fn render(&self, framebuffer: &Vec<MissileCommandDisplayColour>, rl: &mut RaylibHandle, thread: &RaylibThread, render_img: &mut Image, render_texture: &mut Texture2D) {
+    fn render(
+        &self,
+        framebuffer: &Vec<MissileCommandDisplayColour>,
+        rl: &mut RaylibHandle,
+        thread: &RaylibThread,
+        render_img: &mut Image,
+        render_texture: &mut Texture2D,
+    ) {
         for y in 0..self.machine.display_params().height() {
             for x in 0..self.machine.display_params().width() {
                 let pixel_index = (self.machine.display_params().width() * y + x) as usize;
                 let (r, g, b, a) = framebuffer[pixel_index].to_rgba();
-                let rl_colour = Color {r, g, b, a};
+                let rl_colour = Color { r, g, b, a };
                 render_img.draw_pixel(x.into(), y.into(), rl_colour);
             }
         }
-        // `render_img.data()` points to `width*height*sizeof(Color)=4` bytes that raylib owns 
+        // `render_img.data()` points to `width*height*sizeof(Color)=4` bytes that raylib owns
         // (allocated by `GenImageColor()`); `UpdateTexture()` (in the underlying C) reads the
         // matching number of bytes for the texture's `R8G8B8A8` format. We build a slice
         // covering exactly that range and pass it to the *safe* `update_texture()` wrapper.
         let pixels = unsafe {
             std::slice::from_raw_parts(
                 render_img.data() as *const u8,
-                (self.machine.display_params().width() * self.machine.display_params().height() * 4) as usize,
+                (self.machine.display_params().width() * self.machine.display_params().height() * 4)
+                    as usize,
             )
         };
         render_texture.update_texture(pixels).unwrap();
         rl.draw(&thread, |mut handle| {
             handle.clear_background(Color::RAYWHITE);
-            handle.draw_texture(
-                &render_texture,
-                0,
-                0,
-                Color::WHITE,
-            )
+            handle.draw_texture(&render_texture, 0, 0, Color::WHITE)
         });
     }
 }

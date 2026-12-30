@@ -4,14 +4,25 @@ use std::{
     fs::read,
 };
 
-
 // TODO Potentially pull out the bus, display, lang, etc stuff out into a submodule of the machine_layer module.
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Eq, PartialEq)]
 pub struct DisplayParams {
     width: u16,
     height: u16,
+    scanlines: u16,
     refresh_rate: u32,
+}
+
+impl fmt::Debug for DisplayParams {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(
+            f,
+            "Dimensions: {}x{} ({} scanlines)
+        Refresh rate: {}",
+            self.width, self.height, self.scanlines, self.refresh_rate
+        )
+    }
 }
 
 impl DisplayParams {
@@ -20,6 +31,9 @@ impl DisplayParams {
     }
     pub fn height(&self) -> u16 {
         self.height
+    }
+    pub fn scanlines(&self) -> u16 {
+        self.scanlines
     }
     pub fn refresh_rate(&self) -> u32 {
         self.refresh_rate
@@ -38,10 +52,10 @@ pub struct MissileCommandDisplayColour {
 impl MissileCommandDisplayColour {
     pub fn to_rgba(&self) -> (u8, u8, u8, u8) {
         (
-            if self.red { 0 } else { 255 }, 
-            if self.green { 0 } else { 255 }, 
-            if self.blue { 0 } else { 255 }, 
-            255
+            if self.red { 0 } else { 255 },
+            if self.green { 0 } else { 255 },
+            if self.blue { 0 } else { 255 },
+            255,
         )
     }
 }
@@ -62,7 +76,7 @@ pub struct TrackballDisplacement {
 
 impl Default for TrackballDisplacement {
     fn default() -> Self {
-        Self {x: 0, y: 0}
+        Self { x: 0, y: 0 }
     }
 }
 
@@ -73,13 +87,11 @@ pub struct Bus {
 
 impl Bus {
     pub fn new() -> Self {
-        Self {
-            memory: [0; 65536],
-        }
+        Self { memory: [0; 65536] }
     }
 
     /// Writes a single byte to the given memory address.
-    /// This handles all the Missile Command-specific quirks of memory access; including 
+    /// This handles all the Missile Command-specific quirks of memory access; including
     /// folding the address down into the 0x7FFF range, and routing to MADSEL where appropriate.
     pub fn write_memory(&mut self, addr: Address, value: Byte) {
         // TODO Route to MADSEL depending on address
@@ -87,14 +99,13 @@ impl Bus {
 
         // Memory accesses are folded down into the first 0x7FFF bytes; the rest being a RAM mirror
         match addr & 0x7FFF {
-
             _ => self.memory[addr as usize] = value,
         }
     }
 
     /// Writes a chunk of memory
-    /// Note: This is intended really only for initial loading of the memory (from a ROM file); as such, it does 
-    /// not do the same checking of addresses that `write_memory()` does. Do not use this where you want an actually 
+    /// Note: This is intended really only for initial loading of the memory (from a ROM file); as such, it does
+    /// not do the same checking of addresses that `write_memory()` does. Do not use this where you want an actually
     /// accurate replication of how memory access worked in Missile Command.
     pub fn bulk_write_memory(&mut self, addr: Address, values: &Vec<Byte>) -> usize {
         let addr = addr as usize;
@@ -110,17 +121,21 @@ impl Bus {
     }
 
     /// Reads a single byte from the given memory address.
-    /// This handles all the Missile Command-specific quirks of memory access; including 
+    /// This handles all the Missile Command-specific quirks of memory access; including
     /// folding the address down into the 0x7FFF range, and routing to MADSEL where appropriate.
     pub fn read_memory(&self, addr: Address) -> Byte {
         // TODO Route to MADSEL depending on address
-        self.memory[addr as usize]
+
+        // Memory accesses are folded down into the first 0x7FFF bytes; the rest being a RAM mirror
+        match addr & 0x7FFF {
+            _ => self.memory[addr as usize],
+        }
     }
 
     /// Reads memory bytes from the given range. The start and end are included.
-    /// Note: This is intended really only for debugging; as such, it does 
-    /// not do the same checking of addresses that `read_memory()` does. Do not use this where you want an actually 
-    /// accurate replication of how memory access worked in Missile Command. Notably, it does not 
+    /// Note: This is intended really only for debugging; as such, it does
+    /// not do the same checking of addresses that `read_memory()` does. Do not use this where you want an actually
+    /// accurate replication of how memory access worked in Missile Command. Notably, it does not
     /// replicate the MADSEL handling.
     pub fn read_memory_range(&self, addr_start: Address, addr_end: Address) -> &[Byte] {
         &self.memory[addr_start as usize..(addr_end as usize + 1)]
@@ -143,10 +158,11 @@ impl MachineMissileCommand {
             display_info: DisplayParams {
                 width: 256,
                 height: 231,
+                scanlines: 262,
                 refresh_rate: 60,
             },
             bus: Bus::new(),
-            clock_speed_hz: 1_250_000,    // Missile Command CPU was clocked to 1.25MHz (compared to 6502 baseline of 1MHz)
+            clock_speed_hz: 1_250_000, // Missile Command CPU was clocked to 1.25MHz (compared to 6502 baseline of 1MHz)
         }
     }
 
@@ -167,12 +183,18 @@ impl MachineMissileCommand {
         );
     }
 
-    /// Runs one frame of the emulation, keeping the cycle time roughly the same as the real cpu. In short, 
+    /// Runs one frame of the emulation, keeping the cycle time roughly the same as the real cpu. In short,
     /// it runs one frame's worth of instructions in the CPU, including handling any NMIs or IRQs.
-    /// Note that this means it is the caller's responsibility to ensure the framerate is kept to the value 
-    /// required. 
+    /// Note that this means it is the caller's responsibility to ensure the framerate is kept to the value
+    /// required.
     /// Returns whether the program is complete.
     pub fn run_frame(&mut self, execute_mode: bool, include_disassembly: bool) -> bool {
+        // Since interrupts are timed according to the progress of the rasteriser along the scanlines
+        // of the CRT display, we want to handle this scanline-by-scanline in order to get the most accurate 
+        // emulation of the machine's behaviour.
+        for _ in 0..self.display_info.scanlines() {
+            
+        }
         false
     }
 
@@ -182,65 +204,16 @@ impl MachineMissileCommand {
     /// VRAM resides in two different parts of memory, and is stored in two different formats!
     /// See https://6502disassembly.com/va-missile-command/MissileCommand.html for further information.
     /// XXX This maybe should return an iterator instead of a vec, since all we'll be doing is iterating over it. Profile it.
-    /// TODO This should go on the Bus instead
-    pub fn frame_buffer(&self) -> Vec<MissileCommandDisplayColour> {
-        // Grab our array slices; references keeps the memory impact relatively small, whilst also allowing us not to
-        // have to call `read_memory` numerous times later (though those calls would likely be inlined anyway).
-        let third_bit_last_32_lines = self.bus.read_memory_range(0x0200, 0x05FF);
-        let main_vram = self.bus.read_memory_range(0x0640, 0x3FFF);
-        let palette = self.bus.read_memory_range(0x4B00, 0x4B07);
-
-        let pixels_per_bit = 4;
-        let pixel_number_last_16 = (self.display_info.height - 16) * self.display_info.width;
-        let pixel_number_last_32 = (self.display_info.height - 32) * self.display_info.width;
-        let mut colours: Vec<MissileCommandDisplayColour> = Vec::new();
-
-        for row in 0..self.display_info.height {
-            let lines_from_end = self.display_info.height - row - 1; // row is zero-based!
-            for col in 0..self.display_info.width {
-                // Index bits are packed into the bytes like so: ABCDabcd --> 00000Aa0, 00000Bb0, etc
-                // with the LSB coming from the `third_bit_last_32_lines` if we're in the final 32 lines
-                let pixel_number = row * self.display_info.width + col;
-                let byte = main_vram[(pixel_number / pixels_per_bit) as usize];
-                let offset = pixel_number % pixels_per_bit;
-                // Note the parenthesising here; without it, the order of operations gets wonky (the shift left gets applied to the
-                // "& 1" not the "offset & 1")
-                let mut palette_index =
-                    (((byte >> offset) & 1) << 1) | (((byte >> offset + 4) & 1) << 2);
-
-                // The data for the last 32 lines is arranged slightly annoyingly; first 16 are in even bytes,
-                // last 16 are in the odd bytes. So we need to index into the vec a little weirdly
-                if lines_from_end < 16 {
-                    let byte_number = ((pixel_number - pixel_number_last_16) / 8) * 2 + 1;
-                    let lsb_byte = third_bit_last_32_lines[byte_number as usize];
-                    let offset_in_byte = col % 8;
-                    palette_index |= (lsb_byte >> offset_in_byte) & 1;
-                } else if lines_from_end < 32 {
-                    let byte_number = ((pixel_number - pixel_number_last_32) / 8) * 2;
-                    let lsb_byte = third_bit_last_32_lines[byte_number as usize];
-                    let offset_in_byte = col % 8;
-                    palette_index |= (lsb_byte >> offset_in_byte) & 1;
-                }
-
-                let palette_entry = palette[palette_index as usize] & 0b00001110;
-                colours.push(MissileCommandDisplayColour {
-                    red: (palette_entry >> 3) & 1 > 0,
-                    green: (palette_entry >> 2) & 1 > 0,
-                    blue: (palette_entry >> 1) & 1 > 0,
-                });
-            }
-        }
-        colours
-    }
+    pub fn frame_buffer(&self) -> Vec<MissileCommandDisplayColour> {}
 }
 
 impl fmt::Debug for MachineMissileCommand {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         write!(
             f,
-            "cpu info: {:?}
-            Display width, height: {}, {}",
-            self.cpu, self.display_info.width, self.display_info.height
+            "CPU info: {:?}
+            Display info: {:?}",
+            self.cpu, self.display_info
         )
     }
 }
