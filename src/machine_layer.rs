@@ -10,8 +10,9 @@ use std::{
 pub struct DisplayParams {
     width: u16,
     height: u16,
-    scanlines: u16,
+    scanlines: u32,
     refresh_rate: u32,
+    vblank_start_scanline: u32,
 }
 
 impl fmt::Debug for DisplayParams {
@@ -32,11 +33,14 @@ impl DisplayParams {
     pub fn height(&self) -> u16 {
         self.height
     }
-    pub fn scanlines(&self) -> u16 {
+    pub fn scanlines(&self) -> u32 {
         self.scanlines
     }
     pub fn refresh_rate(&self) -> u32 {
         self.refresh_rate
+    }
+    pub fn vblank_start_scanline(&self) -> u32 {
+        self.vblank_start_scanline
     }
 }
 
@@ -84,11 +88,13 @@ impl Default for TrackballDisplacement {
 pub struct Bus {
     memory: [Byte; 65536], // The 650X series can address 65K of memory
     pub irq_pending: bool,
+    pub watchdog_counter: u32,
+    pub is_in_vblank: bool,
 }
 
 impl Bus {
     pub fn new() -> Self {
-        Self { memory: [0; 65536], irq_pending: false }
+        Self { memory: [0; 65536], irq_pending: false, watchdog_counter: 0, is_in_vblank: false, }
     }
 
     /// Writes a single byte to the given memory address.
@@ -151,6 +157,8 @@ pub struct MachineMissileCommand {
     display_info: DisplayParams,
     bus: Bus,
     clock_speed_hz: u32,
+    cycles_remaining: i32,  // Number of cycles we've over-/under-shot for each scanline; this is how we ensure we keep as close as possible to real timings
+    watchdog_reboot_count: u32,   // Missile Command reboots the system if the watchdog counter reaches this value.
 }
 
 impl MachineMissileCommand {
@@ -163,14 +171,25 @@ impl MachineMissileCommand {
                 height: 231,
                 scanlines: 262,
                 refresh_rate: 60,
+                vblank_start_scanline: 231,
             },
             bus: Bus::new(),
             clock_speed_hz: 1_250_000, // Missile Command CPU was clocked to 1.25MHz (compared to 6502 baseline of 1MHz)
+            cycles_remaining: 0,
+            watchdog_reboot_count: 8,
         }
     }
 
     pub fn display_params(&self) -> DisplayParams {
         self.display_info
+    }
+
+    pub fn reset_machine(&mut self) {
+        self.bus.irq_pending = false;
+        self.bus.watchdog_counter = 0;
+        self.bus.is_in_vblank = false;
+        self.cycles_remaining = 0;
+        self.cpu.restart(&self.bus);
     }
 
     /// Loads the given file into memory at the location the machine requires (which is generally machine-dependent)
@@ -195,8 +214,35 @@ impl MachineMissileCommand {
         // Since interrupts are timed according to the progress of the rasteriser along the scanlines
         // of the CRT display, we want to handle this scanline-by-scanline in order to get the most accurate 
         // emulation of the machine's behaviour.
-        for _ in 0..self.display_info.scanlines() {
-            self.cpu.service_irq(&mut self.bus);
+        let cycles_per_frame = self.clock_speed_hz / self.display_info.refresh_rate();
+        for scanline in 0..self.display_info.scanlines() {
+            // VBlank on the last 30 scanlines
+            self.bus.is_in_vblank = scanline >= self.display_info.vblank_start_scanline();
+            // Schedule four IRQs per frame
+            if scanline > 0 && scanline % 64 == 0 {
+                self.bus.irq_pending = true;
+            }
+
+            // Each scanline should get an even (ish) share of our available cycle budget
+            let scanline_start_cycle_num = scanline * cycles_per_frame / self.display_info.scanlines();
+            let scanline_end_cycle_num = (scanline+1) * cycles_per_frame / self.display_info.scanlines();
+            // We shouldn't get any over/underflow really (and if so, a panic is appropriate anyway)
+            self.cycles_remaining += (scanline_end_cycle_num - scanline_start_cycle_num) as i32;
+            while self.cycles_remaining > 0 {
+                self.cpu.service_irq(&mut self.bus);
+                let cycle_count = self.cpu.run_instruction(&mut self.bus, execute_mode, include_disassembly);
+                self.cycles_remaining -= cycle_count as i32;
+            }
+
+            // For more about the mechanics of the watchdog, see https://forums.arcade-museum.com/threads/missile-command-watchdog.474495/
+            if scanline == 128 {
+                self.bus.watchdog_counter += 1;
+            }
+            if self.bus.watchdog_counter >= self.watchdog_reboot_count {
+                println!("System watchdog tripped!");
+                self.reset_machine();
+                return false;
+            }
         }
         false
     }
