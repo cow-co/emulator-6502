@@ -152,7 +152,7 @@ impl fmt::Debug for MachineMissileCommand {
 mod tests {
     use crate::cpu_layer::Byte;
 
-use super::*;
+    use super::*;
 
     #[test]
     fn correct_basic_palette_indexing() {

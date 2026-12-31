@@ -1,7 +1,10 @@
 /// Encapsulates items relating to the auxiliary (non-6502) hardware of the machine.
 use std::fmt;
 
-use crate::{cpu_layer::{Address, Byte}, machine_layer::audio::Pokey};
+use crate::{
+    cpu_layer::{Address, Byte},
+    machine_layer::audio::Pokey,
+};
 
 #[derive(Debug, Clone, Copy)]
 struct MemoryAccessError;
