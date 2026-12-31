@@ -119,7 +119,9 @@ impl EmulatorHost {
         let pixels = unsafe {
             std::slice::from_raw_parts(
                 render_img.data() as *const u8,
-                self.machine.display_params().width() as usize * self.machine.display_params().height() as usize * 4,
+                self.machine.display_params().width() as usize
+                    * self.machine.display_params().height() as usize
+                    * 4,
             )
         };
         render_texture.update_texture(pixels).unwrap();
