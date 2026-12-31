@@ -2739,8 +2739,10 @@ impl CPU6502 {
         }
         if execute {
             // ZP addressing wraps because it can only address page zero (per the name) rather than carrying to the next page.
+            bus.madsel_active = true;
             let value = bus.read_memory((addr.wrapping_add(self.idx_x)) as Address);
             self.lda(value);
+            bus.madsel_active = false;
         }
         self.inc_pc(2);
         4
@@ -2988,7 +2990,9 @@ impl CPU6502 {
         }
         if execute {
             // ZP addressing wraps because it can only address page zero (per the name) rather than carrying to the next page.
+            bus.madsel_active = true;
             self.sta(bus, (addr.wrapping_add(self.idx_x)) as Address);
+            bus.madsel_active = false;
         }
         self.inc_pc(2);
         4

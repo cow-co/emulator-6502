@@ -93,7 +93,7 @@ impl fmt::Display for MemoryAccessError {
 #[derive(Clone, Copy)]
 pub struct Bus {
     memory: [Byte; 65536], // The 650X series can address 65K of memory
-    madsel_active: bool,
+    pub madsel_active: bool,
     pub irq_pending: bool,
     pub watchdog_counter: u32,
     pub is_in_vblank: bool,
@@ -161,12 +161,39 @@ impl Bus {
     /// folding the address down into the 0x7FFF range (only the low 15 bits of addresses are actually used),
     /// and routing to MADSEL where appropriate.
     pub fn read_memory(&self, addr: Address) -> Byte {
-        // TODO Route to MADSEL depending on address
-
         // Memory accesses are folded down into the first 0x7FFF bytes; the rest being a RAM mirror
-        match addr & 0x7FFF {
-            _ => self.memory[addr as usize],
+        let addr = addr & 0x7FFF;
+        if self.madsel_active && addr >= 0x1900 {
+            return self.read_madsel(addr);
         }
+        self.memory[addr as usize]
+    }
+
+    /// MADSEL presents a linearised view of the VRAM, rather than the "true" packed state it 
+    /// actually has in memory. This simplifies per-pixel access, though is slower for bulk access.
+    /// See https://6502disassembly.com/va-missile-command/videomem.html
+    fn read_madsel(&self, addr: Address) -> Byte {
+        // Note: the Y coordinate is counted from the bottom upwards (contrary to most modern screen coord systems)
+        // but VRAM is laid out with the top of the screen first in memory.
+        // In MADSEL mode, addressing treats the VRAM as though it is one byte per pixel, whereas in reality it's packed as 4 pixels per byte.
+        let byte_index = ((addr - 0x1900) / 4) + 0x0640;
+        let offset_in_byte = (addr - 0x1900) % 4;
+        let byte = self.memory[byte_index as usize];
+        let bit_0 = (byte >> offset_in_byte) & 1;
+        let bit_1 = (byte >> (offset_in_byte + 4)) & 1;
+
+        // Bottom 32 scanlines have an extra bit; the other scanlines always have this bit set to zero
+        // In this area of memory, values are packed as 8 pixels per byte
+        let bit_2 = if addr >= 0xE000 {
+            let byte_index = ((addr - 0xE000) / 8) + 0x0200;
+            let offset_in_byte = (addr - 0xE000) % 8;
+            let byte = self.memory[byte_index as usize];
+            (byte >> offset_in_byte) & 1
+        } else {
+            0
+        };
+        // TODO Handle the vertical flip if the flip flag is set
+        (bit_0 << 7) | (bit_1 << 6) | (bit_2 << 5)
     }
 
     /// Reads memory bytes from the given range. The start and end are included.
