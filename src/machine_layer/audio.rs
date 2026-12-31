@@ -115,6 +115,37 @@ impl Pokey {
         }
     }
 
+    fn step_channel(&mut self, channel: usize) {
+        // Info from https://user.xmission.com/~trevin/atari/pokey_regs.html
+        // The timers determine how many clock cycles remain until the state of the channel 
+        // is flipped (high --> low or low --> high). These are initialised/reset to the value
+        // of AUDF for that channel
+        if self.channels[channel].timer == 0 {
+            self.channels[channel].timer = self.channels[channel].audf;
+            self.update_output_for_channel(channel);
+            return;
+        }
+        self.channels[channel].timer -= 1;
+    }
+
+    fn update_output_for_channel(&mut self, channel: usize) {
+        // Info from https://www.atariarchives.org/dere/chapt07.php and
+        // https://en.wikipedia.org/wiki/POKEY#Audio_Channel_Control
+        let noise = (self.channels[channel].audc & 0xE0) >> 5;
+        
+        // If the top bit is 0, the data passes through the 5-bit polycounter first
+        if (noise & 0x04) > 0 && (self.poly_counters.read_5() & 1) == 0 {
+            return;
+        }
+
+        match noise & 0x03 {
+            0 => self.channels[channel].is_output = (self.poly_counters.read_17() & 1) > 0,
+            1|3 => self.channels[channel].is_output = !self.channels[channel].is_output,
+            2 => self.channels[channel].is_output = (self.poly_counters.read_4() & 1) > 0,
+            _=>unreachable!()
+        }
+    }
+
     pub fn random(&self) -> Byte {
         if (self.audctl & 0x80) > 0 {
             ((self.poly_counters.read_17() >> 1) & 0xFF) as Byte
