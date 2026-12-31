@@ -141,6 +141,8 @@ impl Bus {
         }
     }
 
+    /// Note: we don't populate a cached framebuffer here because (according to https://6502disassembly.com/va-missile-command/videomem.html)
+    /// some writes to VRAM may _not_ go via MADSEL.
     fn write_madsel(&mut self, addr: Address, value: Byte) {
         // TODO unit test for this
         // TODO Handle the vertical flip if the flip flag is set
@@ -239,6 +241,29 @@ impl Bus {
         let opcode = self.read_memory(addr);
         self.madsel_active = opcode == 0x81 || opcode == 0xA1;
         opcode
+    }
+
+    /// Gets the framebuffer as a linear sequence of colours.
+    /// This resolves the palette indices, and formats the framebuffer with Y=0 at the top (scanline 231) 
+    /// rather than the Missile Command bottom-up coordinate system. This is to be in keeping with modern 
+    /// screen coord systems.
+    pub fn get_framebuffer(&self, width: u16, height: u16) -> Vec<MissileCommandDisplayColour> {
+        let mut buffer: Vec<MissileCommandDisplayColour> = Vec::new();
+        let palette = self.read_memory_range(0x4B00, 0x4B07);
+        for y in 0..height {
+            for x in 0..width {
+                let index = y * width + x;
+                let base = 0x1900;
+                let palette_index = self.read_madsel(index + base);
+                let palette_colour = palette[(palette_index >> 5) as usize];
+                buffer.push(MissileCommandDisplayColour { 
+                    red: (palette_colour & 0b0001000) > 0, 
+                    green: (palette_colour & 0b0000100) > 0, 
+                    blue:  (palette_colour & 0b0000010) > 0
+                });
+            }
+        }
+        buffer
     }
 }
 
@@ -347,8 +372,9 @@ impl MachineMissileCommand {
     /// This is a non-trivial endeavour for Missile Command, since the
     /// VRAM resides in two different parts of memory, and is stored in two different formats!
     /// See https://6502disassembly.com/va-missile-command/MissileCommand.html for further information.
-    /// XXX This maybe should return an iterator instead of a vec, since all we'll be doing is iterating over it. Profile it.
-    pub fn frame_buffer(&self) -> Vec<MissileCommandDisplayColour> {}
+    pub fn frame_buffer(&self) -> Vec<MissileCommandDisplayColour> {
+        self.bus.get_framebuffer(self.display_info.width(), self.display_info.height())
+    }
 }
 
 impl fmt::Debug for MachineMissileCommand {
