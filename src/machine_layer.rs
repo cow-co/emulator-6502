@@ -115,27 +115,52 @@ impl Bus {
     /// folding the address down into the 0x7FFF range (only the low 15 bits of addresses are actually used),
     /// and routing to MADSEL where appropriate.
     pub fn write_memory(&mut self, addr: Address, value: Byte) {
-        // TODO Route to MADSEL depending on address
+        if self.madsel_active && addr >= 0x1900 {
+            self.write_madsel(addr, value);
+        } else {
+            // Memory accesses are folded down into the first 0x7FFF bytes; the rest being a RAM mirror
+            match addr & 0x7FFF {
+                // Watchdog circuit reset
+                0x4C00 => {
+                    self.watchdog_counter = 0;
+                    self.memory[addr as usize] = value;
+                }
+                // Acknowledge interrupt
+                0x4D00 => {
+                    self.irq_pending = false;
+                    self.memory[addr as usize] = value;
+                }
+                0x5000..0x7FFF => {
+                    // TODO unit test for this
+                    panic!("Attempted to write to ROM!");
+                },
+                _ => {
+                    self.memory[addr as usize] = value;
+                },
+            }
+        }
+    }
 
-        // Memory accesses are folded down into the first 0x7FFF bytes; the rest being a RAM mirror
-        match addr & 0x7FFF {
-            // Watchdog circuit reset
-            0x4C00 => {
-                self.watchdog_counter = 0;
-                self.memory[addr as usize] = value;
-            }
-            // Acknowledge interrupt
-            0x4D00 => {
-                self.irq_pending = false;
-                self.memory[addr as usize] = value;
-            }
-            0x5000..0x7FFF => {
-                // TODO unit test for this
-                panic!("Attempted to write to ROM!");
-            },
-            _ => {
-                self.memory[addr as usize] = value;
-            },
+    fn write_madsel(&mut self, addr: Address, value: Byte) {
+        // TODO unit test for this
+        // TODO Handle the vertical flip if the flip flag is set
+        // Note: the Y coordinate is counted from the bottom upwards (contrary to most modern screen coord systems)
+        // but VRAM is laid out with the top of the screen first in memory.
+        // In MADSEL mode, addressing treats the VRAM as though it is one byte per pixel, whereas in reality it's packed as 4 pixels per byte.
+        let bit_0 = (value >> 7) & 1;
+        let bit_1 = (value >> 6) & 1;
+        let byte_index = ((addr - 0x1900) / 4) + 0x0640;
+        let offset_in_byte = (addr - 0x1900) % 4;
+        let mask = (bit_1 << (4 + offset_in_byte)) | (bit_0 << offset_in_byte);
+        self.memory[byte_index as usize] = self.memory[byte_index as usize] & mask;
+
+        // Bottom 32 scanlines have an extra bit; the other scanlines always have this bit set to zero
+        // In this area of memory, values are packed as 8 pixels per byte
+        if addr >= 0xE000 {
+            let byte_index = (addr - 0xE000) + 0x0200;
+            let offset_in_byte = (addr - 0xE000) % 8;
+            let bit_2 = (value >> 5) & 1;
+            self.memory[byte_index as usize] = self.memory[byte_index as usize] & (bit_2 << offset_in_byte);
         }
     }
 
@@ -173,6 +198,7 @@ impl Bus {
     /// actually has in memory. This simplifies per-pixel access, though is slower for bulk access.
     /// See https://6502disassembly.com/va-missile-command/videomem.html
     fn read_madsel(&self, addr: Address) -> Byte {
+        // TODO unit test for this
         // Note: the Y coordinate is counted from the bottom upwards (contrary to most modern screen coord systems)
         // but VRAM is laid out with the top of the screen first in memory.
         // In MADSEL mode, addressing treats the VRAM as though it is one byte per pixel, whereas in reality it's packed as 4 pixels per byte.
