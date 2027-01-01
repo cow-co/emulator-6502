@@ -2,7 +2,8 @@
 use std::fmt;
 
 use crate::{
-    cpu_layer::{Address, Byte}, machine_layer::{audio::Pokey, graphics::MissileCommandDisplayColour},
+    cpu_layer::{Address, Byte},
+    machine_layer::{audio::Pokey, graphics::MissileCommandDisplayColour},
 };
 
 #[derive(Debug, Clone, Copy)]

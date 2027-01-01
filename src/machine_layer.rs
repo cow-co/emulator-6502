@@ -1,6 +1,7 @@
 use crate::{
     cpu_layer::CPU6502,
     machine_layer::{
+        audio::Pokey,
         bus::Bus,
         graphics::{DisplayParams, MissileCommandDisplayColour},
     },
@@ -40,6 +41,7 @@ pub struct MachineMissileCommand {
     clock_speed_hz: u32,
     cycles_remaining: i32, // Number of cycles we've over-/under-shot for each scanline; this is how we ensure we keep as close as possible to real timings
     watchdog_reboot_count: u32, // Missile Command reboots the system if the watchdog counter reaches this value.
+    pokey: Pokey,
 }
 
 impl MachineMissileCommand {
@@ -52,11 +54,20 @@ impl MachineMissileCommand {
             clock_speed_hz: 1_250_000, // Missile Command CPU was clocked to 1.25MHz (compared to 6502 baseline of 1MHz)
             cycles_remaining: 0,
             watchdog_reboot_count: 8,
+            pokey: Pokey::default(),
         }
     }
 
     pub fn display_params(&self) -> DisplayParams {
         self.display_info
+    }
+
+    pub fn pokey_state(&self) -> &Pokey {
+        &self.pokey
+    }
+
+    pub fn clock_speed_hz(&self) -> u32 {
+        self.clock_speed_hz
     }
 
     pub fn reset_machine(&mut self) {
@@ -105,6 +116,7 @@ impl MachineMissileCommand {
                 (scanline + 1) * cycles_per_frame / self.display_info.scanlines();
             // We shouldn't get any over/underflow really (and if so, a panic is appropriate anyway)
             self.cycles_remaining += (scanline_end_cycle_num - scanline_start_cycle_num) as i32;
+
             while self.cycles_remaining > 0 {
                 self.cpu.service_irq(&mut self.bus);
                 // TODO Make this log every Nth (100th maybe? 10th?) instruction (by having a counter, and setting include_disassembly to (counter % N) == 0)
@@ -112,6 +124,7 @@ impl MachineMissileCommand {
                     self.cpu
                         .run_instruction(&mut self.bus, execute_mode, include_disassembly);
                 self.cycles_remaining -= cycle_count as i32;
+                self.pokey.step_by_cycles(cycle_count);
             }
 
             // For more about the mechanics of the watchdog, see https://forums.arcade-museum.com/threads/missile-command-watchdog.474495/

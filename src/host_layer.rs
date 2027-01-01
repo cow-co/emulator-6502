@@ -1,6 +1,9 @@
 use raylib::prelude::*;
 
-use crate::machine_layer::{MachineMissileCommand, MissileCommandDisplayColour};
+use crate::{
+    host_layer::audio::{AudioAdapter, SAMPLE_RATE_HZ},
+    machine_layer::{MachineMissileCommand, MissileCommandDisplayColour},
+};
 
 mod audio;
 
@@ -27,12 +30,14 @@ impl TryFrom<u8> for RunMode {
 
 pub struct EmulatorHost {
     machine: MachineMissileCommand,
+    audio_adapter: AudioAdapter,
 }
 
 impl EmulatorHost {
     pub fn new() -> Self {
         Self {
             machine: MachineMissileCommand::new(),
+            audio_adapter: AudioAdapter::new(4096, 1_250_000 / SAMPLE_RATE_HZ),
         }
     }
 
@@ -72,6 +77,7 @@ impl EmulatorHost {
         // Since we use the mouse for the trackball inputs, let's make sure it doesn't go off the sides of the window
         rl.disable_cursor();
 
+        // Initialise the rendering pipeline
         // By taking the owned image from `GenImageColor()` and passing it to `Image` (via `from_raw()`),
         // we wrap the freeing of the image buffer from the former, in the Drop trait of the latter. This gives us relative
         // safety, despite `GenImageColor()` itself being unsafe.
@@ -82,11 +88,22 @@ impl EmulatorHost {
                 Color::BLACK,
             ))
         };
-        let mut render_texture = rl.load_texture_from_image(&thread, &render_image).unwrap();
+        let mut render_texture = rl
+            .load_texture_from_image(&thread, &render_image)
+            .expect("Failed to initilise render texture!");
+
+        // Initialise audio pipeline
+        let mut audio = RaylibAudio::init_audio_device().expect("Failed to initialise audio!");
+        let mut audio_stream = audio.new_audio_stream(SAMPLE_RATE_HZ, 32, 1); // 32-bit mono audio
+        audio_stream.play();
 
         let mut exec_done = false;
         while !exec_done && !rl.window_should_close() {
             exec_done = self.machine.run_frame(true, include_disassembly);
+            self.audio_adapter.step_by_cycles(
+                self.machine.pokey_state(),
+                self.machine.clock_speed_hz() / self.machine.display_params().refresh_rate(),
+            );
             let frame = self.machine.frame_buffer();
             self.render(
                 &frame,
@@ -95,6 +112,7 @@ impl EmulatorHost {
                 &mut render_image,
                 &mut render_texture,
             );
+            self.play_audio(&mut audio_stream);
         }
     }
 
@@ -133,5 +151,13 @@ impl EmulatorHost {
         });
     }
 
-    fn play_audio(&mut self, )
+    fn play_audio(&mut self, stream: &mut AudioStream) {
+        while stream.is_processed() {
+            if let Some(chunk) = self.audio_adapter.get_chunk() {
+                stream.update(chunk);
+            } else {
+                break;
+            }
+        }
+    }
 }
