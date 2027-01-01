@@ -10,13 +10,7 @@ pub mod bus;
 pub mod graphics;
 mod input;
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum MissileCommandLanguage {
-    ENGLISH = 0,
-    FRENCH = 1,
-    GERMAN = 2,
-    SPANISH = 3,
-}
+const LOG_EVERY_N_INSTRUCTIONS: u32 = 10;
 
 pub struct MachineMissileCommand {
     cpu: CPU6502,
@@ -26,6 +20,7 @@ pub struct MachineMissileCommand {
     clock_speed_hz: u32,
     cycles_remaining: i32, // Number of cycles we've over-/under-shot for each scanline; this is how we ensure we keep as close as possible to real timings
     watchdog_reboot_count: u32, // Missile Command reboots the system if the watchdog counter reaches this value.
+    debug_instrs: u32,
 }
 
 impl MachineMissileCommand {
@@ -38,6 +33,7 @@ impl MachineMissileCommand {
             clock_speed_hz: 1_250_000, // Missile Command CPU was clocked to 1.25MHz (compared to 6502 baseline of 1MHz)
             cycles_remaining: 0,
             watchdog_reboot_count: 8,
+            debug_instrs: 0,
         }
     }
 
@@ -107,12 +103,17 @@ impl MachineMissileCommand {
 
             while self.cycles_remaining > 0 {
                 self.cpu.service_irq(&mut self.bus);
-                // TODO Make this log every Nth (100th maybe? 10th?) instruction (by having a counter, and setting include_disassembly to (counter % N) == 0)
+                let mut debug_log = include_disassembly;
+                if self.debug_instrs % LOG_EVERY_N_INSTRUCTIONS == 0 {
+                    debug_log = true;
+                    self.debug_instrs = 0;
+                }
                 let cycle_count =
                     self.cpu
-                        .run_instruction(&mut self.bus, execute_mode, include_disassembly);
+                        .run_instruction(&mut self.bus, execute_mode, debug_log);
                 self.cycles_remaining -= cycle_count as i32;
                 self.bus.pokey_state.step_by_cycles(cycle_count);
+                self.debug_instrs += 1;
             }
 
             // For more about the mechanics of the watchdog, see https://forums.arcade-museum.com/threads/missile-command-watchdog.474495/

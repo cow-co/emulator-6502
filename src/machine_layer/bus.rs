@@ -119,6 +119,9 @@ impl Bus {
             return self.read_madsel(addr);
         }
         match addr {
+            0x400A => {
+                self.pokey_state.random()
+            },
             0x4800 => {
                 self.input_state.read_in0_data()
             },
