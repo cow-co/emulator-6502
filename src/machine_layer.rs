@@ -10,7 +10,7 @@ use std::{fmt, fs::read};
 
 pub mod audio;
 mod bus;
-mod graphics;
+pub mod graphics;
 mod input;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -19,18 +19,6 @@ pub enum MissileCommandLanguage {
     FRENCH = 1,
     GERMAN = 2,
     SPANISH = 3,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct TrackballDisplacement {
-    x: u8, // Note: must be restricted to 4 bits, otherwise it gets truncated to that width
-    y: u8, // Note: must be restricted to 4 bits, otherwise it gets truncated to that width
-}
-
-impl Default for TrackballDisplacement {
-    fn default() -> Self {
-        Self { x: 0, y: 0 }
-    }
 }
 
 pub struct MachineMissileCommand {

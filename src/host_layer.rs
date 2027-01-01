@@ -2,7 +2,7 @@ use raylib::prelude::*;
 
 use crate::{
     host_layer::audio::{AudioAdapter, SAMPLE_RATE_HZ},
-    machine_layer::{MachineMissileCommand, MissileCommandDisplayColour},
+    machine_layer::{MachineMissileCommand, graphics::MissileCommandDisplayColour},
 };
 
 mod audio;
