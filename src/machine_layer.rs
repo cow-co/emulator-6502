@@ -7,7 +7,7 @@ use crate::{
 };
 use std::{fmt, fs::read};
 
-mod audio;
+pub mod audio;
 mod bus;
 mod graphics;
 mod input;
@@ -107,6 +107,7 @@ impl MachineMissileCommand {
             self.cycles_remaining += (scanline_end_cycle_num - scanline_start_cycle_num) as i32;
             while self.cycles_remaining > 0 {
                 self.cpu.service_irq(&mut self.bus);
+                // TODO Make this log every Nth (100th maybe? 10th?) instruction (by having a counter, and setting include_disassembly to (counter % N) == 0)
                 let cycle_count =
                     self.cpu
                         .run_instruction(&mut self.bus, execute_mode, include_disassembly);

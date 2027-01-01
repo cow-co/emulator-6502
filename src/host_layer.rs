@@ -2,6 +2,8 @@ use raylib::prelude::*;
 
 use crate::machine_layer::{MachineMissileCommand, MissileCommandDisplayColour};
 
+mod audio;
+
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(u8)]
 pub enum RunMode {
@@ -130,4 +132,6 @@ impl EmulatorHost {
             handle.draw_texture(&render_texture, 0, 0, Color::WHITE)
         });
     }
+
+    fn play_audio(&mut self, )
 }

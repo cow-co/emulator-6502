@@ -2,8 +2,7 @@
 use std::fmt;
 
 use crate::{
-    cpu_layer::{Address, Byte},
-    machine_layer::audio::Pokey,
+    cpu_layer::{Address, Byte}, machine_layer::{audio::Pokey, graphics::MissileCommandDisplayColour},
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -176,7 +175,7 @@ impl Bus {
     /// rather than the Missile Command bottom-up coordinate system. This is to be in keeping with modern
     /// screen coord systems.
     pub fn get_framebuffer(&self, width: u16, height: u16) -> Vec<MissileCommandDisplayColour> {
-        let mut buffer: Vec<MissileCommandDisplayColour> = Vec::new();
+        let mut buffer: Vec<MissileCommandDisplayColour> = vec![];
         let palette = self.read_memory_range(0x4B00, 0x4B07);
         for y in 0..height {
             for x in 0..width {
