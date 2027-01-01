@@ -93,12 +93,13 @@ impl EmulatorHost {
             .expect("Failed to initilise render texture!");
 
         // Initialise audio pipeline
-        let mut audio = RaylibAudio::init_audio_device().expect("Failed to initialise audio!");
+        let audio = RaylibAudio::init_audio_device().expect("Failed to initialise audio!");
         let mut audio_stream = audio.new_audio_stream(SAMPLE_RATE_HZ, 32, 1); // 32-bit mono audio
         audio_stream.play();
 
         let mut exec_done = false;
         while !exec_done && !rl.window_should_close() {
+            self.read_input(&rl);
             exec_done = self.machine.run_frame(true, include_disassembly);
             self.audio_adapter.step_by_cycles(
                 self.machine.pokey_state(),
@@ -154,10 +155,27 @@ impl EmulatorHost {
     fn play_audio(&mut self, stream: &mut AudioStream) {
         while stream.is_processed() {
             if let Some(chunk) = self.audio_adapter.get_chunk() {
-                stream.update(chunk);
+                stream.update(chunk).expect("Could not pass audio chunk to stream!");
             } else {
                 break;
             }
         }
+    }
+
+    fn read_input(&mut self, rl: &RaylibHandle) {
+        // Trackball input is read via mouse (which works via deltas)
+        // We only implement 1-player inputs as a matter of convenience, but 2-player input 
+        // would not be a great stretch (other aspects of supporting cocktail cabinet setup might be more involved though)
+        // We also are working in free-play mode, so no "coin-insertion" inputs.
+        let mouse_input = rl.get_mouse_delta();
+        let dx = mouse_input.x.round() as i32;
+        let dy = mouse_input.y.round() as i32;
+        if dx != 0 || dy != 0 {
+            self.machine.input_state().trackball.add_delta(dx as u8, dy as u8);
+        }
+
+        self.machine.input_state().p1_fire_left = rl.is_mouse_button_down(MouseButton::MOUSE_BUTTON_LEFT);
+        self.machine.input_state().p1_fire_centre = rl.is_mouse_button_down(MouseButton::MOUSE_BUTTON_MIDDLE);
+        self.machine.input_state().p1_fire_right = rl.is_mouse_button_down(MouseButton::MOUSE_BUTTON_RIGHT);
     }
 }

@@ -1,5 +1,6 @@
-use crate::machine_layer::Bus;
 use std::fmt;
+
+use crate::machine_layer::bus::Bus;
 
 // These type aliases allow us to be more explicit about our intent.
 pub type Byte = u8;

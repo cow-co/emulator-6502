@@ -13,4 +13,5 @@
 - The whole of the audio code
   - Getting exact info about how POKEY works, at a level sufficient to emulate it, was tough.
   - AI helped collate some things
-  - 
+- Input stuff
+  - MC uses 0 = ON...

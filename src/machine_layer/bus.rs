@@ -2,18 +2,8 @@
 use std::fmt;
 
 use crate::{
-    cpu_layer::{Address, Byte},
-    machine_layer::{audio::Pokey, graphics::MissileCommandDisplayColour},
+    cpu_layer::{Address, Byte}, machine_layer::{audio::Pokey, graphics::MissileCommandDisplayColour, input::MissileCommandInput},
 };
-
-#[derive(Debug, Clone, Copy)]
-struct MemoryAccessError;
-
-impl fmt::Display for MemoryAccessError {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "Invalid memory access!")
-    }
-}
 
 #[derive(Clone, Copy)]
 pub struct Bus {
@@ -22,7 +12,8 @@ pub struct Bus {
     pub irq_pending: bool,
     pub watchdog_counter: u32,
     pub is_in_vblank: bool,
-    pokey_state: Pokey,
+    pub pokey_state: Pokey,
+    pub input_state: MissileCommandInput,
 }
 
 impl Bus {
@@ -34,6 +25,7 @@ impl Bus {
             watchdog_counter: 0,
             is_in_vblank: false,
             pokey_state: Pokey::default(),
+            input_state: MissileCommandInput::default(),
         }
     }
 
@@ -47,6 +39,11 @@ impl Bus {
         } else {
             // Memory accesses are folded down into the first 0x7FFF bytes; the rest being a RAM mirror
             match addr & 0x7FFF {
+                // OUT0
+                0x4800 => {
+                    self.input_state.ctrld = (value & 0x01) > 0;
+                    self.memory[addr as usize] = value;
+                },
                 // Watchdog circuit reset
                 0x4C00 => {
                     self.watchdog_counter = 0;
@@ -121,7 +118,22 @@ impl Bus {
         if self.madsel_active && addr >= 0x1900 {
             return self.read_madsel(addr);
         }
-        self.memory[addr as usize]
+        match addr {
+            0x4800 => {
+                self.input_state.read_in0_data()
+            },
+            0x4900 => {
+                self.input_state.read_in1_data()
+            },
+            0x4808 => {
+                self.input_state.dip_r8
+            },
+            // DIP Switch R10
+            0x4A00 => {
+                self.input_state.dip_r10
+            },
+            _ => self.memory[addr as usize]
+        }
     }
 
     /// MADSEL presents a linearised view of the VRAM, rather than the "true" packed state it

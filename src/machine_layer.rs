@@ -1,15 +1,12 @@
 use crate::{
-    cpu_layer::CPU6502,
-    machine_layer::{
-        audio::Pokey,
-        bus::Bus,
-        graphics::{DisplayParams, MissileCommandDisplayColour},
+    cpu_layer::CPU6502, machine_layer::{
+        audio::Pokey, bus::Bus, graphics::{DisplayParams, MissileCommandDisplayColour}, input::MissileCommandInput,
     },
 };
 use std::{fmt, fs::read};
 
 pub mod audio;
-mod bus;
+pub mod bus;
 pub mod graphics;
 mod input;
 
@@ -29,7 +26,6 @@ pub struct MachineMissileCommand {
     clock_speed_hz: u32,
     cycles_remaining: i32, // Number of cycles we've over-/under-shot for each scanline; this is how we ensure we keep as close as possible to real timings
     watchdog_reboot_count: u32, // Missile Command reboots the system if the watchdog counter reaches this value.
-    pokey: Pokey,
 }
 
 impl MachineMissileCommand {
@@ -42,7 +38,6 @@ impl MachineMissileCommand {
             clock_speed_hz: 1_250_000, // Missile Command CPU was clocked to 1.25MHz (compared to 6502 baseline of 1MHz)
             cycles_remaining: 0,
             watchdog_reboot_count: 8,
-            pokey: Pokey::default(),
         }
     }
 
@@ -51,7 +46,12 @@ impl MachineMissileCommand {
     }
 
     pub fn pokey_state(&self) -> &Pokey {
-        &self.pokey
+        &self.bus.pokey_state
+    }
+
+    // XXX Maybe instead expose input methods here instead of just exposing the whole input struct
+    pub fn input_state(&mut self) -> &mut MissileCommandInput {
+        &mut self.bus.input_state
     }
 
     pub fn clock_speed_hz(&self) -> u32 {
@@ -112,7 +112,7 @@ impl MachineMissileCommand {
                     self.cpu
                         .run_instruction(&mut self.bus, execute_mode, include_disassembly);
                 self.cycles_remaining -= cycle_count as i32;
-                self.pokey.step_by_cycles(cycle_count);
+                self.bus.pokey_state.step_by_cycles(cycle_count);
             }
 
             // For more about the mechanics of the watchdog, see https://forums.arcade-museum.com/threads/missile-command-watchdog.474495/
