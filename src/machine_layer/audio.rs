@@ -101,6 +101,18 @@ impl Default for Pokey {
 }
 
 impl Pokey {
+    pub fn set_freq_for_channel(&mut self, chan: usize, new_val: Byte) {
+        self.channels[chan].audf = new_val;
+    }
+
+    pub fn set_ctrl_for_channel(&mut self, chan: usize, new_val: Byte) {
+        self.channels[chan].audc = new_val;
+    }
+    
+    pub fn set_ctrl(&mut self, new_val: Byte) {
+        self.audctl = new_val;
+    }
+
     pub fn step_by_cycles(&mut self, cycles: u32) {
         // 00 in the lowest bits indicates reset/init state
         if (self.skctl & 0x03) == 0 {

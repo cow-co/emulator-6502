@@ -39,6 +39,33 @@ impl Bus {
         } else {
             // Memory accesses are folded down into the first 0x7FFF bytes; the rest being a RAM mirror
             match addr & 0x7FFF {
+                // POKEY controls
+                0x4000 => {
+                    self.pokey_state.set_freq_for_channel(0, value);
+                },
+                0x4001 => {
+                    self.pokey_state.set_ctrl_for_channel(0, value);
+                },
+                0x4002 => {
+                    self.pokey_state.set_freq_for_channel(1, value);
+                },
+                0x4003 => {
+                    self.pokey_state.set_ctrl_for_channel(1, value);
+                },
+                // Apparently (https://6502disassembly.com/va-missile-command/MissileCommand.html) there's no write 
+                // location for AUDF3?
+                0x4004 => {
+                    self.pokey_state.set_ctrl_for_channel(2, value);
+                },
+                0x4005 => {
+                    self.pokey_state.set_freq_for_channel(3, value);
+                },
+                0x4006 => {
+                    self.pokey_state.set_ctrl_for_channel(3, value);
+                },
+                0x4007 => {
+                    self.pokey_state.set_ctrl(value);
+                },
                 // OUT0
                 0x4800 => {
                     self.input_state.ctrld = (value & 0x01) > 0;
