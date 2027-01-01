@@ -10,3 +10,7 @@
 - On consultation with documentation (Missile Command manuals) and Google/AI, I've found that my impression of how the rendering works was incorrect.
   - The actual workings (MADSEL chip etc), paired with the involved IRQ handling and audio, encourages a redesign (of the machine layer in particular)
   - Specifically, I'll be introducing a "Bus" component, which will encapsulate the emulated MADSEL, POKEYs, and switches, as well as providing access to the memory array.
+- The whole of the audio code
+  - Getting exact info about how POKEY works, at a level sufficient to emulate it, was tough.
+  - AI helped collate some things
+  - 

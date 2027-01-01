@@ -1,8 +1,8 @@
 use crate::cpu_layer::Byte;
 
-/// Represents the state of the polynomial counter in the POKEY chip
+/// Represents the state of the polynomial counters in the POKEY chip
 /// (used for pseudorandom number generation).
-/// These work as linear-feedback shift registers
+/// These work as linear-feedback shift registers https://en.wikipedia.org/wiki/Linear-feedback_shift_register
 #[derive(Debug, Clone, Copy)]
 struct PolyCounters {
     counter_17: u32,
@@ -21,7 +21,6 @@ impl Default for PolyCounters {
 }
 
 impl PolyCounters {
-    /// Steps the counters, which work as LFSRs: https://en.wikipedia.org/wiki/Linear-feedback_shift_register
     pub fn step(&mut self, audctl_set: bool) {
         let bit_4 = ((self.counter_4 >> 3) ^ (self.counter_4 >> 2)) & 1;
         self.counter_4 = ((self.counter_4 << 1) | bit_4) & 0x0F;
@@ -80,6 +79,10 @@ pub struct Pokey {
     potgo: Byte,     // Start the potentiometer scan sequence
     allpot: Byte,    // Read all 8 potentiometers
     poly_counters: PolyCounters,
+    // These count down and act as the dividers for the clocks (see `step_channel` and co.), generating
+    // base/28 and base/114 frequencies respectively.
+    clock_divider_28: u32,
+    clock_divider_114: u32,
 }
 
 impl Default for Pokey {
@@ -91,6 +94,8 @@ impl Default for Pokey {
             potgo: 0,
             allpot: 0,
             poly_counters: PolyCounters::default(),
+            clock_divider_28: 28,
+            clock_divider_114: 114,
         }
     }
 }
@@ -107,25 +112,66 @@ impl Pokey {
             // base/28 or base/114. Note the latter two are referred to as "64" and "15" kHz in online 
             // sources, based on base clocks in NTSC/PAL systems. This is not accurate for the Missile Command 
             // arcade machine (where the values would be more like 45 kHz and 11 kHz, respectively).
-            let freq_divider = if (self.audctl & 1) > 0 { 28 } else { 114 };
             let combine_chans_1_2 = (self.audctl & 0x10) > 0;
             let combine_chans_3_4 = (self.audctl & 0x08) > 0;
             let chan_1_at_base = (self.audctl & 0x40) > 0;
             let chan_3_at_base = (self.audctl & 0x20) > 0;
+
+            let mut pulse_28_active = false;
+            let mut pulse_114_active = false;
+            self.clock_divider_28 -= 1;
+            self.clock_divider_114 -= 1;
+            if self.clock_divider_28 == 0 {
+                self.clock_divider_28 = 28;
+                pulse_28_active = true;
+            }
+            if self.clock_divider_114 == 0 {
+                self.clock_divider_114 = 114;
+                pulse_114_active = true;
+            }
+
+            let freq_divider_clocked = if (self.audctl & 1) > 0 { pulse_28_active } else { pulse_114_active };
+            let counter_1_underflowed = self.step_channel(0, if chan_1_at_base { true } else { freq_divider_clocked });
+            // If combined, the two channels form a single 16-bit clock
+            if combine_chans_1_2 {
+                if counter_1_underflowed && self.step_channel(1, true) {
+                    self.channels[0].timer = self.channels[0].audf;
+                    self.channels[1].timer = self.channels[1].audf;
+                }
+            } else {
+                self.step_channel(1, freq_divider_clocked);
+            }
+
+            let counter_2_underflowed = self.step_channel(2, if chan_3_at_base { true } else { freq_divider_clocked });
+            // If combined, the two channels form a single 16-bit clock
+            if combine_chans_3_4 {
+                if counter_2_underflowed && self.step_channel(3, true) {
+                    self.channels[0].timer = self.channels[2].audf;
+                    self.channels[1].timer = self.channels[3].audf;
+                }
+            } else {
+                self.step_channel(3, freq_divider_clocked);
+            }
         }
     }
 
-    fn step_channel(&mut self, channel: usize) {
+    /// Returns true if the timer has underflowed
+    fn step_channel(&mut self, channel: usize, clock_ticked: bool) -> bool {
         // Info from https://user.xmission.com/~trevin/atari/pokey_regs.html
         // The timers determine how many clock cycles remain until the state of the channel 
-        // is flipped (high --> low or low --> high). These are initialised/reset to the value
-        // of AUDF for that channel
+        // is flipped (high --> low or low --> high). This is what generates the square wave of the desired frequency. 
+        // These timers are initialised/reset to the value of AUDF for that channel.
+        if !clock_ticked {
+            return false;
+        }
+
         if self.channels[channel].timer == 0 {
             self.channels[channel].timer = self.channels[channel].audf;
             self.update_output_for_channel(channel);
-            return;
+            return true;
         }
         self.channels[channel].timer -= 1;
+        false
     }
 
     fn update_output_for_channel(&mut self, channel: usize) {
