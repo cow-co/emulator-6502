@@ -21,4 +21,6 @@ The emulator (like my Space Invaders/8080 emulator) has a three-tier design, com
 - The actual low-level specifics of how the peripheral hardware chips (eg. the 6520) worked is not modeled
   - Their _outcomes_ are, but I'm not modeling the 6520 etc to the same fidelity as the 6502 itself.
   - Instead, they're all taken under the banner of the "Bus" component.
+- Unused features of the POKEY are not modeled fully 
+  - Notably, the potentiometers are not emulated, since in the MC arcade cabinet the POT inputs were not connected to anything.
 

@@ -7,27 +7,6 @@ use crate::{
 
 mod audio;
 
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
-#[repr(u8)]
-pub enum RunMode {
-    NoRun = 0,
-    NoInputOutput = 1,
-    FullInputOutput = 2,
-}
-
-/// Implement this trait so that we can use `u8`s at the command line to specify `RunMode`
-impl TryFrom<u8> for RunMode {
-    type Error = u8;
-    fn try_from(value: u8) -> Result<Self, Self::Error> {
-        match value {
-            0 => Ok(Self::NoRun),
-            1 => Ok(Self::NoInputOutput),
-            2 => Ok(Self::FullInputOutput),
-            other => Err(other),
-        }
-    }
-}
-
 pub struct EmulatorHost {
     machine: MachineMissileCommand,
     audio_adapter: AudioAdapter,
@@ -45,26 +24,23 @@ impl EmulatorHost {
         self.machine.load_rom(rom_file, 0);
     }
 
-    pub fn run(&mut self, run_mode: RunMode, include_disassembly: bool) {
-        match run_mode {
-            RunMode::NoRun => self.run_simple(false, include_disassembly),
-            RunMode::NoInputOutput => self.run_simple(true, include_disassembly),
-            RunMode::FullInputOutput => self.run_full(include_disassembly),
+    pub fn run(&mut self, disassemble_mode: bool) {
+        if disassemble_mode {
+            self.disassemble_mode();
+        } else {
+            self.run_mode();
         }
     }
 
-    fn run_simple(&mut self, execute_mode: bool, include_disassembly: bool) {
-        let mut exec_done = false;
-        while !exec_done {
-            exec_done = self.machine.run_frame(execute_mode, include_disassembly);
-            if exec_done {
-                println!("EXEC COMPLETE");
+    fn disassemble_mode(&mut self) {
+        loop {
+            if self.machine.disassemble_step() {
+                return
             }
         }
-        println!("Exiting...");
     }
 
-    fn run_full(&mut self, include_disassembly: bool) {
+    fn run_mode(&mut self) {
         let (mut rl, thread) = raylib::init()
             .size(
                 self.machine.display_params().width().into(),
@@ -100,7 +76,7 @@ impl EmulatorHost {
         let mut exec_done = false;
         while !exec_done && !rl.window_should_close() {
             self.read_input(&rl);
-            exec_done = self.machine.run_frame(true, include_disassembly);
+            exec_done = self.machine.run_frame();
             self.audio_adapter.step_by_cycles(
                 self.machine.pokey_state(),
                 self.machine.clock_speed_hz() / self.machine.display_params().refresh_rate(),
@@ -155,7 +131,9 @@ impl EmulatorHost {
     fn play_audio(&mut self, stream: &mut AudioStream) {
         while stream.is_processed() {
             if let Some(chunk) = self.audio_adapter.get_chunk() {
-                stream.update(chunk).expect("Could not pass audio chunk to stream!");
+                stream
+                    .update(chunk)
+                    .expect("Could not pass audio chunk to stream!");
             } else {
                 break;
             }
@@ -164,18 +142,28 @@ impl EmulatorHost {
 
     fn read_input(&mut self, rl: &RaylibHandle) {
         // Trackball input is read via mouse (which works via deltas)
-        // We only implement 1-player inputs as a matter of convenience, but 2-player input 
+        // We only implement 1-player inputs as a matter of convenience, but 2-player input
         // would not be a great stretch (other aspects of supporting cocktail cabinet setup might be more involved though)
         // We also are working in free-play mode, so no "coin-insertion" inputs.
         let mouse_input = rl.get_mouse_delta();
         let dx = mouse_input.x.round() as i32;
         let dy = mouse_input.y.round() as i32;
         if dx != 0 || dy != 0 {
-            self.machine.input_state().trackball.add_delta(dx as u8, dy as u8);
+            self.machine
+                .input_state()
+                .trackball
+                .add_delta(dx as u8, dy as u8);
         }
 
-        self.machine.input_state().p1_fire_left = rl.is_mouse_button_down(MouseButton::MOUSE_BUTTON_LEFT);
-        self.machine.input_state().p1_fire_centre = rl.is_mouse_button_down(MouseButton::MOUSE_BUTTON_MIDDLE);
-        self.machine.input_state().p1_fire_right = rl.is_mouse_button_down(MouseButton::MOUSE_BUTTON_RIGHT);
+        self.machine.input_state().p1_fire_left =
+            rl.is_mouse_button_down(MouseButton::MOUSE_BUTTON_LEFT);
+        self.machine.input_state().p1_fire_centre =
+            rl.is_mouse_button_down(MouseButton::MOUSE_BUTTON_MIDDLE);
+        self.machine.input_state().p1_fire_right =
+            rl.is_mouse_button_down(MouseButton::MOUSE_BUTTON_RIGHT);
+
+        if rl.is_key_down(KeyboardKey::KEY_T) {
+            self.machine.input_state().self_test = !self.machine.input_state().self_test;
+        }
     }
 }

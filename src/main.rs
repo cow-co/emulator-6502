@@ -4,26 +4,17 @@ mod machine_layer;
 
 use clap::Parser;
 
-use crate::host_layer::RunMode;
-
 #[derive(Parser)]
 #[command(version, about, long_about = None)]
 struct Args {
     file: String,
     #[arg(short, long)]
-    execute_mode: u8,
-    #[arg(short, long)]
-    include_disassembly: bool,
+    only_disassemble: bool,
 }
 
 fn main() {
     let args = Args::parse();
-    let run_mode = RunMode::try_from(args.execute_mode).expect("Execution mode is invalid! Must be 0 (only disassemble), 1 (execute but without I/O), or 2 (execute with I/O).");
-    println!(
-        "Running emulation with ROM file {} and execute mode set to {:?}, with displaying disassembly set to {:?}...",
-        args.file, run_mode, args.include_disassembly
-    );
     let mut host = host_layer::EmulatorHost::new();
     host.init(args.file.as_str());
-    host.run(run_mode, args.include_disassembly);
+    host.run(args.only_disassemble);
 }

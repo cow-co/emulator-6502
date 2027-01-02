@@ -2,7 +2,10 @@
 use std::fmt;
 
 use crate::{
-    cpu_layer::{Address, Byte}, machine_layer::{audio::Pokey, graphics::MissileCommandDisplayColour, input::MissileCommandInput},
+    cpu_layer::{Address, Byte},
+    machine_layer::{
+        audio::Pokey, graphics::MissileCommandDisplayColour, input::MissileCommandInput,
+    },
 };
 
 #[derive(Clone, Copy)]
@@ -32,7 +35,7 @@ impl Bus {
     /// Writes a single byte to the given memory address.
     /// This handles all the Missile Command-specific quirks of memory access; including
     /// folding the address down into the 0x7FFF range (only the low 15 bits of addresses are actually used),
-    /// and routing to MADSEL where appropriate.
+    /// and routing to MADSEL/POKEY where appropriate.
     pub fn write_memory(&mut self, addr: Address, value: Byte) {
         if self.madsel_active && addr >= 0x1900 {
             self.write_madsel(addr, value);
@@ -42,53 +45,55 @@ impl Bus {
                 // POKEY controls
                 0x4000 => {
                     self.pokey_state.set_freq_for_channel(0, value);
-                },
+                }
                 0x4001 => {
                     self.pokey_state.set_ctrl_for_channel(0, value);
-                },
+                }
                 0x4002 => {
                     self.pokey_state.set_freq_for_channel(1, value);
-                },
+                }
                 0x4003 => {
                     self.pokey_state.set_ctrl_for_channel(1, value);
-                },
-                // Apparently (https://6502disassembly.com/va-missile-command/MissileCommand.html) there's no write 
+                }
+                // Apparently (https://6502disassembly.com/va-missile-command/MissileCommand.html) there's no write
                 // location for AUDF3?
                 0x4004 => {
                     self.pokey_state.set_ctrl_for_channel(2, value);
-                },
+                }
                 0x4005 => {
                     self.pokey_state.set_freq_for_channel(3, value);
-                },
+                }
                 0x4006 => {
                     self.pokey_state.set_ctrl_for_channel(3, value);
-                },
+                }
                 0x4007 => {
                     self.pokey_state.set_ctrl(value);
-                },
-                // OUT0
+                }
+                0x400B => {
+                    self.pokey_state.set_potgo(value);
+                }
+                0x400F => {
+                    self.pokey_state.set_serial_control(value);
+                }
+                // OUT0, only CTRLD is relevant in our (current) case
                 0x4800 => {
                     self.input_state.ctrld = (value & 0x01) > 0;
-                    self.memory[addr as usize] = value;
-                },
+                }
                 // Watchdog circuit reset
                 0x4C00 => {
                     self.watchdog_counter = 0;
-                    self.memory[addr as usize] = value;
                 }
                 // Acknowledge interrupt
                 0x4D00 => {
                     self.irq_pending = false;
-                    self.memory[addr as usize] = value;
                 }
                 0x5000..0x7FFF => {
                     // TODO unit test for this
                     panic!("Attempted to write to ROM!");
                 }
-                _ => {
-                    self.memory[addr as usize] = value;
-                }
+                _ => unreachable!(),
             }
+            self.memory[addr as usize] = value;
         }
     }
 
@@ -146,23 +151,12 @@ impl Bus {
             return self.read_madsel(addr);
         }
         match addr {
-            0x400A => {
-                self.pokey_state.random()
-            },
-            0x4800 => {
-                self.input_state.read_in0_data()
-            },
-            0x4900 => {
-                self.input_state.read_in1_data()
-            },
-            0x4808 => {
-                self.input_state.dip_r8
-            },
-            // DIP Switch R10
-            0x4A00 => {
-                self.input_state.dip_r10
-            },
-            _ => self.memory[addr as usize]
+            0x400A => self.pokey_state.random(),
+            0x4800 => self.input_state.read_in0_data(),
+            0x4808 => self.input_state.dip_r8,
+            0x4900 => self.input_state.read_in1_data(),
+            0x4A00 => self.input_state.dip_r10,
+            _ => self.memory[addr as usize],
         }
     }
 

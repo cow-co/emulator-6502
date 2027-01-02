@@ -108,9 +108,17 @@ impl Pokey {
     pub fn set_ctrl_for_channel(&mut self, chan: usize, new_val: Byte) {
         self.channels[chan].audc = new_val;
     }
-    
+
     pub fn set_ctrl(&mut self, new_val: Byte) {
         self.audctl = new_val;
+    }
+
+    pub fn set_potgo(&mut self, new_val: Byte) {
+        self.potgo = new_val;
+    }
+
+    pub fn set_serial_control(&mut self, new_val: Byte) {
+        self.skctl = new_val;
     }
 
     pub fn step_by_cycles(&mut self, cycles: u32) {

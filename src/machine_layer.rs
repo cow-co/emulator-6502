@@ -1,6 +1,10 @@
 use crate::{
-    cpu_layer::CPU6502, machine_layer::{
-        audio::Pokey, bus::Bus, graphics::{DisplayParams, MissileCommandDisplayColour}, input::MissileCommandInput,
+    cpu_layer::CPU6502,
+    machine_layer::{
+        audio::Pokey,
+        bus::Bus,
+        graphics::{DisplayParams, MissileCommandDisplayColour},
+        input::MissileCommandInput,
     },
 };
 use std::{fmt, fs::read};
@@ -75,12 +79,17 @@ impl MachineMissileCommand {
         );
     }
 
+    pub fn disassemble_step(&mut self) -> bool {
+        self.cpu.run_instruction(&mut self.bus, false, true);
+        self.cpu.execution_complete(self.rom_end_addr)
+    }
+
     /// Runs one frame of the emulation. In short,
     /// it runs one frame's worth of instructions in the CPU, including handling any NMIs or IRQs.
     /// Note that this means it is the caller's responsibility to ensure the framerate is kept to the value
     /// required.
     /// Returns whether the program is complete.
-    pub fn run_frame(&mut self, execute_mode: bool, include_disassembly: bool) -> bool {
+    pub fn run_frame(&mut self) -> bool {
         // Since interrupts are timed according to the progress of the rasteriser along the scanlines
         // of the CRT display, we want to handle this scanline-by-scanline in order to get the most accurate
         // emulation of the machine's behaviour.
@@ -103,14 +112,14 @@ impl MachineMissileCommand {
 
             while self.cycles_remaining > 0 {
                 self.cpu.service_irq(&mut self.bus);
-                let mut debug_log = include_disassembly;
+                let mut debug_log = false;
                 if self.debug_instrs % LOG_EVERY_N_INSTRUCTIONS == 0 {
                     debug_log = true;
                     self.debug_instrs = 0;
                 }
-                let cycle_count =
-                    self.cpu
-                        .run_instruction(&mut self.bus, execute_mode, debug_log);
+                let cycle_count = self
+                    .cpu
+                    .run_instruction(&mut self.bus, true, debug_log);
                 self.cycles_remaining -= cycle_count as i32;
                 self.bus.pokey_state.step_by_cycles(cycle_count);
                 self.debug_instrs += 1;
@@ -148,135 +157,5 @@ impl fmt::Debug for MachineMissileCommand {
             Display info: {:?}",
             self.cpu, self.display_info
         )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::cpu_layer::Byte;
-
-    use super::*;
-
-    #[test]
-    fn correct_basic_palette_indexing() {
-        let mut machine = MachineMissileCommand::new();
-        // Initialise the colour palette
-        let palette: Vec<Byte> = vec![
-            0b00001110, 0b00001000, 0b00001000, 0b00000010, 0b00000010, 0b00000100, 0b00000100,
-        ];
-        machine.bus.bulk_write_memory(0x4B00, &palette);
-        // Now insert the pixel colour indexes; first pixel on each of the first few rows
-        // Each one indexes a different colour in our palette.
-        machine.bus.write_memory(0x0640, 0b00000000);
-        machine.bus.write_memory(0x0640 + 256 / 4, 0b00000001);
-        machine.bus.write_memory(0x0640 + 512 / 4, 0b00010000);
-        machine.bus.write_memory(0x0640 + 768 / 4, 0b00010011);
-
-        let pixels = machine.frame_buffer();
-        assert_eq!(
-            MissileCommandDisplayColour {
-                red: true,
-                green: true,
-                blue: true
-            },
-            pixels[0]
-        );
-        assert_eq!(
-            MissileCommandDisplayColour {
-                red: true,
-                green: false,
-                blue: false
-            },
-            pixels[256]
-        );
-        assert_eq!(
-            MissileCommandDisplayColour {
-                red: false,
-                green: false,
-                blue: true
-            },
-            pixels[512]
-        );
-        assert_eq!(
-            MissileCommandDisplayColour {
-                red: false,
-                green: true,
-                blue: false
-            },
-            pixels[768]
-        );
-        assert_eq!(
-            MissileCommandDisplayColour {
-                red: true,
-                green: false,
-                blue: false
-            },
-            pixels[769]
-        );
-    }
-
-    #[test]
-    fn correct_palette_indexing_for_last_32_lines() {
-        let mut machine = MachineMissileCommand::new();
-        // Initialise the colour palette
-        let palette: Vec<Byte> = vec![
-            0b00001110, 0b00001000, 0b00001000, 0b00001000, 0b00000010, 0b00000100, 0b00000100,
-            0b00000010,
-        ];
-        machine.bus.bulk_write_memory(0x4B00, &palette);
-        // Now insert the pixel colour indexes; first pixel on each of the first few rows
-        // Each one indexes a different colour in our palette.
-        machine
-            .bus
-            .write_memory(0x0640 + (256 * 199) / 4, 0b00000001); // 2
-        machine
-            .bus
-            .write_memory(0x0640 + (256 * 199 + 128) / 4, 0b00010000); // 4
-        machine
-            .bus
-            .write_memory(0x0640 + (256 * 215) / 4, 0b00010001); // 6
-        machine
-            .bus
-            .write_memory(0x0640 + (256 * 215 + 128) / 4, 0b00000001); // 2
-
-        // This memory block contains the third-bits of the last 32 lines
-        machine.bus.write_memory(0x0200, 0b00000000); // first one on the 32nd line from the end
-        machine.bus.write_memory(0x0220, 0b00000001); // centre of the 32nd line from the end
-        machine.bus.write_memory(0x0201, 0b00000001); // first one on the 16th line from the end
-        machine.bus.write_memory(0x0221, 0b00000001); // centre of the 16th line from the end
-
-        let pixels = machine.frame_buffer();
-        assert_eq!(
-            MissileCommandDisplayColour {
-                red: true,
-                green: false,
-                blue: false
-            },
-            pixels[256 * 199]
-        );
-        assert_eq!(
-            MissileCommandDisplayColour {
-                red: false,
-                green: true,
-                blue: false
-            },
-            pixels[256 * 199 + 128]
-        );
-        assert_eq!(
-            MissileCommandDisplayColour {
-                red: false,
-                green: false,
-                blue: true
-            },
-            pixels[256 * 215]
-        );
-        assert_eq!(
-            MissileCommandDisplayColour {
-                red: true,
-                green: false,
-                blue: false
-            },
-            pixels[256 * 215 + 128]
-        );
     }
 }

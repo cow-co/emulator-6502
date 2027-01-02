@@ -82,20 +82,40 @@ impl Default for MissileCommandInput {
 
 impl MissileCommandInput {
     pub fn read_in0_data(&self) -> Byte {
-        if self.ctrld { self.read_in0_tb() } else { self.read_in0_switches() }
+        if self.ctrld {
+            self.read_in0_tb()
+        } else {
+            self.read_in0_switches()
+        }
     }
 
     fn read_in0_switches(&self) -> Byte {
         let mut data = 0xFF;
         // Slight jank because MC uses 0 = ON
-        if self.p2_fire_right { data &= !(1 << 0); }
-        if self.p2_fire_centre { data &= !(1 << 1); }
-        if self.p2_fire_left { data &= !(1 << 2); }
-        if self.p2_start { data &= !(1 << 3); }
-        if self.p1_start { data &= !(1 << 4); }
-        if self.coin_left { data &= !(1 << 5); }
-        if self.coin_centre { data &= !(1 << 6); }
-        if self.coin_right { data &= !(1 << 7); }
+        if self.p2_fire_right {
+            data &= !(1 << 0);
+        }
+        if self.p2_fire_centre {
+            data &= !(1 << 1);
+        }
+        if self.p2_fire_left {
+            data &= !(1 << 2);
+        }
+        if self.p2_start {
+            data &= !(1 << 3);
+        }
+        if self.p1_start {
+            data &= !(1 << 4);
+        }
+        if self.coin_left {
+            data &= !(1 << 5);
+        }
+        if self.coin_centre {
+            data &= !(1 << 6);
+        }
+        if self.coin_right {
+            data &= !(1 << 7);
+        }
         data
     }
 
@@ -106,14 +126,30 @@ impl MissileCommandInput {
     pub fn read_in1_data(&self) -> Byte {
         let mut data = 0x7F;
         // Slight jank because MC uses 0 = ON (except for the VBlank flag...)
-        if self.p1_fire_right { data &= !(1 << 0); }
-        if self.p1_fire_centre { data &= !(1 << 1); }
-        if self.p1_fire_left { data &= !(1 << 2); }
-        if self.tb_vert_input { data &= !(1 << 3); }
-        if self.tb_horiz_input { data &= !(1 << 4); }
-        if self.slam { data &= !(1 << 5); }
-        if self.self_test { data &= !(1 << 6); }
-        if self.is_vblank { data |= 1 << 7; }
+        if self.p1_fire_right {
+            data &= !(1 << 0);
+        }
+        if self.p1_fire_centre {
+            data &= !(1 << 1);
+        }
+        if self.p1_fire_left {
+            data &= !(1 << 2);
+        }
+        if self.tb_vert_input {
+            data &= !(1 << 3);
+        }
+        if self.tb_horiz_input {
+            data &= !(1 << 4);
+        }
+        if self.slam {
+            data &= !(1 << 5);
+        }
+        if self.self_test {
+            data &= !(1 << 6);
+        }
+        if self.is_vblank {
+            data |= 1 << 7;
+        }
         data
     }
 }
