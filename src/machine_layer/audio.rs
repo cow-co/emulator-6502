@@ -102,22 +102,27 @@ impl Default for Pokey {
 
 impl Pokey {
     pub fn set_freq_for_channel(&mut self, chan: usize, new_val: Byte) {
+        //println!("[POKEY] Setting channel {} freq", chan+1);
         self.channels[chan].audf = new_val;
     }
 
     pub fn set_ctrl_for_channel(&mut self, chan: usize, new_val: Byte) {
+        //println!("[POKEY] Setting channel {} ctrl", chan+1);
         self.channels[chan].audc = new_val;
     }
 
     pub fn set_ctrl(&mut self, new_val: Byte) {
+        //println!("[POKEY] Setting control");
         self.audctl = new_val;
     }
 
     pub fn set_potgo(&mut self, new_val: Byte) {
+        //println!("[POKEY] Setting POTGO");
         self.potgo = new_val;
     }
 
     pub fn set_serial_control(&mut self, new_val: Byte) {
+        //println!("[POKEY] Setting serial control");
         self.skctl = new_val;
     }
 

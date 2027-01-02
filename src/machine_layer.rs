@@ -13,7 +13,7 @@ pub mod bus;
 pub mod graphics;
 mod input;
 
-const LOG_EVERY_N_INSTRUCTIONS: u32 = 10;
+const LOG_EVERY_N_INSTRUCTIONS: u32 = 0;    // TODO Make this a CLI param
 
 pub struct MachineMissileCommand {
     cpu: CPU6502,
@@ -100,6 +100,7 @@ impl MachineMissileCommand {
         for scanline in 0..self.display_info.scanlines() {
             // VBlank on the last 30 scanlines
             self.bus.is_in_vblank = scanline >= self.display_info.vblank_start_scanline();
+            self.bus.input_state.is_vblank = self.bus.is_in_vblank; // XXX These should not be separate!
             // Schedule four IRQs per frame
             if scanline > 0 && scanline % 64 == 0 {
                 self.bus.irq_pending = true;
@@ -116,16 +117,88 @@ impl MachineMissileCommand {
             while self.cycles_remaining > 0 {
                 self.cpu.service_irq(&mut self.bus);
                 let mut debug_log = false;
-                if self.debug_instrs % LOG_EVERY_N_INSTRUCTIONS == 0 {
+                if LOG_EVERY_N_INSTRUCTIONS != 0 && self.debug_instrs == LOG_EVERY_N_INSTRUCTIONS {
                     debug_log = true;
                     self.debug_instrs = 0;
                 }
                 let cycle_count = self
                     .cpu
                     .run_instruction(&mut self.bus, true, debug_log);
+
+
+                // XXX FOR DEBUG
+                let pc = self.cpu.pc();
+                if pc == 0x5023 {
+                    println!("[DEBUG] Resetting due to being in self-test mode!");
+                }
+                if pc == 0x7B33 {
+                    println!("[DEBUG] Checking bad stack!");
+                }
+                if pc == 0x7B3A {
+                    println!("[DEBUG] Checking if we are in a software BRK!");
+                }
+                if pc == 0x7B41 {
+                    println!("[DEBUG] Checking if PC has dropped < 0x5000!");
+                }
+                if pc == 0x7B45 {
+                    println!("[DEBUG] Checking if PC has gone over 0x8000!");
+                }
+                if pc == 0x7B4B {
+                    println!("[WARN] Reset!");
+                }
+                if pc == 0x7C82 {
+                    println!("[TEST] Entering SelfTest!");
+                }
+                if pc == 0x7CF0 {
+                    println!("[WARN] BadRAM!");
+                }
+                if pc == 0x7D36 {
+                    println!("[WARN] Resetting due to Bad RAM!");
+                }
+                if pc == 0x7D39 {
+                    println!("[WARN] Checking ROM!");
+                }
+                if pc == 0x7D5F {
+                    println!("[WARN] BadROM!");
+                }
+                if pc == 0x7D98 {
+                    println!("[TEST] Checking VRAM/MADSEL!");
+                }
+                if pc == 0x7DAF {
+                    println!("[WARN] Bad VRAM Mapping!");
+                }
+                if pc == 0x7DB5 {
+                    println!("[TEST] Checking PRNG!");
+                }
+                if pc == 0x7DCD {
+                    println!("[TEST] RAM OK!");
+                }
+                if pc == 0x7DEA {
+                    println!("[TEST] Test Idle Loop!");
+                }
+                if pc == 0x7E60 {
+                    println!("[DEBUG] Resetting due to leaving self-test mode!");
+                }
+                if pc == 0x7E6B {
+                    println!("[TEST] Test Show Config!");
+                }
+                if pc == 0x7EEB {
+                    println!("[TEST] Test Scan Video!");
+                }
+                if pc == 0x7F3B {
+                    println!("[TEST] Print set bits!");
+                }
+                if pc == 0x7F62 {
+                    println!("[TEST] Test Draw Bars!");
+                }
+                if pc == 0x7F7F {
+                    println!("[TEST] Test Draw Grid!");
+                }
+
+
                 self.cycles_remaining -= cycle_count as i32;
                 self.bus.pokey_state.step_by_cycles(cycle_count);
-                self.debug_instrs += 1;
+                if LOG_EVERY_N_INSTRUCTIONS != 0 {self.debug_instrs += 1;}
             }
 
             // For more about the mechanics of the watchdog, see https://forums.arcade-museum.com/threads/missile-command-watchdog.474495/

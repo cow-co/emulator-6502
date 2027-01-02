@@ -58,15 +58,18 @@ impl Bus {
                 // Apparently (https://6502disassembly.com/va-missile-command/MissileCommand.html) there's no write
                 // location for AUDF3?
                 0x4004 => {
-                    self.pokey_state.set_ctrl_for_channel(2, value);
+                    println!("Attempting write to unmapped POKEY memory!");
                 }
                 0x4005 => {
-                    self.pokey_state.set_freq_for_channel(3, value);
+                    self.pokey_state.set_ctrl_for_channel(2, value);
                 }
                 0x4006 => {
-                    self.pokey_state.set_ctrl_for_channel(3, value);
+                    self.pokey_state.set_freq_for_channel(3, value);
                 }
                 0x4007 => {
+                    self.pokey_state.set_ctrl_for_channel(3, value);
+                }
+                0x4008 => {
                     self.pokey_state.set_ctrl(value);
                 }
                 0x400B => {
@@ -91,7 +94,7 @@ impl Bus {
                     // TODO unit test for this
                     panic!("Attempted to write to ROM!");
                 }
-                _ => unreachable!(),
+                _ => {}
             }
             self.memory[addr as usize] = value;
         }

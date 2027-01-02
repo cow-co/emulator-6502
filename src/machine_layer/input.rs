@@ -64,7 +64,7 @@ impl Default for MissileCommandInput {
             p2_fire_right: false,
             trackball: TrackballDisplacement::default(),
             is_vblank: false,
-            self_test: false,
+            self_test: true,
             slam: false,
             tb_horiz_input: false,
             tb_vert_input: false,

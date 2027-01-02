@@ -15,3 +15,14 @@
   - AI helped collate some things
 - Input stuff
   - MC uses 0 = ON...
+- Debugging the run itself
+  - Going through the self-test before having working graphics...
+  - Bunch of debug statements to check progress, using [the disassembly](https://6502disassembly.com/va-missile-command/MissileCommand.html) to determine where to put them.
+  - Initial issue: IRQ thinking we're in a software BRK - saved PSR from the IRQ is wrong?
+    - This is checked via an `AND immediate` so a debug line there showed that a) this was indeed being hit, and b) we were getting at least as far as the ROM checks (which have an `AND immediate` too)
+    - Turns out I was incorrectly initialising the B flag (which doesn't actually exist, but that's another matter).
+  - Next, PC seems to be detected as dropping too low (even though it isn't)
+    - This check is conducted via a `CMP` of the high byte pushed to the stack during the IRQ handling.
+    - What this probably indicates is that I'm pushing PCH and PCL in the wrong order. Which is not correct (per [manual page 131](https://ia600801.us.archive.org/4/items/MCS6500_Family_Programming_Manual/MCS6500_Family_Programming_Manual_text.pdf)).
+    - Looks like it's an issue with how I'm decrementing the stack pointer (affecting the stack-relative addresses from which the code tries to grab PCH).
+    - These could all be red herrings though. It looks from actually interrogating the progress of the program, that what might actually be happening is that interrupts are...interrupting the self test. Potentially I'm not disabling interrupts somewhere where I should be.

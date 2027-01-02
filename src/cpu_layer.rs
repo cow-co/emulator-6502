@@ -24,10 +24,10 @@ impl CPU6502 {
     pub fn new() -> Self {
         Self {
             accumulator: 0,
-            // On reset, B and unnamed flags are set
+            // On reset, unnamed flags are set
             // (p27 of the programming manual, plus https://6502.org/forum/viewtopic.php?t=7794
             // and https://www.falstad.com/6502/flags.html)
-            psr: 0b00110000,
+            psr: 0b00100000,
             sp: 0,
             idx_x: 0,
             idx_y: 0,
@@ -550,6 +550,10 @@ impl CPU6502 {
         }
     }
 
+    pub fn pc(&self) -> Address {
+        self.pc
+    }
+
     /// Executes a reset of the CPU, sending PC (back) to where the start of the program is.
     pub fn restart(&mut self, bus: &Bus) {
         // For more on RESET and other interrupt-like vectors, see the 6500 series manual and
@@ -558,6 +562,7 @@ impl CPU6502 {
         let pcl = bus.read_memory(0xFFFC);
         let pch = bus.read_memory(0xFFFD);
         self.pc = double_byte_from_two_single_bytes(pcl, pch);
+        // FIXME First instruction run appears to be the one AFTER where it should be?
     }
 
     /// Prefer to use `restart()` instead, to initialise PC.
@@ -569,6 +574,11 @@ impl CPU6502 {
     /// Jumps to an IRQ routine, if any IRQs are pending, respecting the value of the interrupt-disabled flag.
     pub fn service_irq(&mut self, bus: &mut Bus) {
         if bus.irq_pending && !self.interrupt_flag() {
+            println!("[CPU] Servicing IRQ");
+            self.assign_interrupt(true);
+            self.push(bus, self.pch());
+            self.push(bus, self.pcl());
+            self.push(bus, self.psr);
             let pcl = bus.read_memory(0xFFFE);
             let pch = bus.read_memory(0xFFFF);
             self.pc = double_byte_from_two_single_bytes(pcl, pch);
@@ -577,6 +587,11 @@ impl CPU6502 {
 
     /// Jumps to the NMI routine
     pub fn service_nmi(&mut self, bus: &mut Bus) {
+        println!("[CPU] Servicing NMI");
+        self.assign_interrupt(true);
+        self.push(bus, self.pch());
+        self.push(bus, self.pcl());
+        self.push(bus, self.psr);
         let pcl = bus.read_memory(0xFFFA);
         let pch = bus.read_memory(0xFFFB);
         self.pc = double_byte_from_two_single_bytes(pcl, pch);
@@ -1699,16 +1714,17 @@ impl CPU6502 {
     // Interrupts etc
 
     fn brk(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
+        println!("{:#06x} BRK", self.pc);
         if disassemble {
             println!("{:#06x} BRK", self.pc);
         }
         if execute {
+            self.assign_interrupt(true);
             let (low, high) = bytes_from_double_byte(self.pc + 2);
             self.push(bus, high);
             self.push(bus, low);
             self.push(bus, self.psr | 0b00110000); // The version of PSR pushed to the stack has its B and unnamed flags set
-            self.service_irq(bus);
-            self.assign_interrupt(true);
+            self.pc = double_byte_from_two_single_bytes(low, high);
         } else {
             self.inc_pc(1);
         }
@@ -1988,6 +2004,7 @@ impl CPU6502 {
         // see page 123 of the MCS6500 Family Programming manual
         let offset_addr: Address = 0x0100;
         let stack_addr = offset_addr + self.sp as Address;
+        println!("Pushing {:#04x} to stack address {:#06x}", value, stack_addr);
         bus.write_memory(stack_addr, value);
         self.sp = self.sp.wrapping_sub(1);
     }
@@ -2742,7 +2759,7 @@ impl CPU6502 {
     fn lda_zero_page_x(&mut self, bus: &mut Bus, execute: bool, disassemble: bool) -> u32 {
         let addr = bus.read_memory(self.pc + 1);
         if disassemble {
-            println!("{:#06x} LDA ${}, X", self.pc, addr);
+            println!("{:#06x} LDA ${:#04x}, X", self.pc, addr);
         }
         if execute {
             // ZP addressing wraps because it can only address page zero (per the name) rather than carrying to the next page.
@@ -2775,7 +2792,7 @@ impl CPU6502 {
         let addr = double_byte_from_two_single_bytes(low, high);
         let indexed = addr + self.idx_x as Address;
         if disassemble {
-            println!("{:#06x} LDA ${}, X", self.pc, addr);
+            println!("{:#06x} LDA ${:#06x}, X", self.pc, addr);
         }
         if execute {
             self.lda(bus.read_memory(indexed));
@@ -2794,7 +2811,7 @@ impl CPU6502 {
         let addr = double_byte_from_two_single_bytes(low, high);
         let indexed = addr + self.idx_y as Address;
         if disassemble {
-            println!("{:#06x} LDA ${:#06x}, X", self.pc, addr);
+            println!("{:#06x} LDA ${:#06x}, Y", self.pc, addr);
         }
         if execute {
             self.lda(bus.read_memory(indexed));
