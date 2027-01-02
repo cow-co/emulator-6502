@@ -1,6 +1,5 @@
 use crate::{
-    cpu_layer::CPU6502,
-    machine_layer::{
+    cpu_layer::{Address, CPU6502}, machine_layer::{
         audio::Pokey,
         bus::Bus,
         graphics::{DisplayParams, MissileCommandDisplayColour},
@@ -71,12 +70,16 @@ impl MachineMissileCommand {
         println!("Loading ROM...");
         let bytes = read(rom_file).expect("ROM File could not be read!");
         self.rom_end_addr = self.bus.bulk_write_memory(start_addr, &bytes);
-        self.cpu.restart(&self.bus);
         println!(
             "{:#06x} bytes of ROM loaded, starting at address {:#06x}...",
             bytes.len(),
             start_addr
         );
+    }
+
+    /// Only useful for disassembly mode.
+    pub fn initialise_pc_to(&mut self, addr: Address) {
+        self.cpu.force_pc_to(addr);
     }
 
     pub fn disassemble_step(&mut self) -> bool {

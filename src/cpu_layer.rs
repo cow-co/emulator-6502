@@ -560,6 +560,12 @@ impl CPU6502 {
         self.pc = double_byte_from_two_single_bytes(pcl, pch);
     }
 
+    /// Prefer to use `restart()` instead, to initialise PC.
+    /// However, this is useful in disassembly mode, where the PC may not be initialised properly.
+    pub fn force_pc_to(&mut self, addr: Address) {
+        self.pc = addr;
+    }
+
     /// Jumps to an IRQ routine, if any IRQs are pending, respecting the value of the interrupt-disabled flag.
     pub fn service_irq(&mut self, bus: &mut Bus) {
         if bus.irq_pending && !self.interrupt_flag() {

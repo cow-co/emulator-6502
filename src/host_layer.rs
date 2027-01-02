@@ -3,8 +3,7 @@ use std::path::PathBuf;
 use raylib::prelude::*;
 
 use crate::{
-    host_layer::audio::{AudioAdapter, SAMPLE_RATE_HZ},
-    machine_layer::{MachineMissileCommand, graphics::MissileCommandDisplayColour},
+    cpu_layer::Address, host_layer::audio::{AudioAdapter, SAMPLE_RATE_HZ}, machine_layer::{MachineMissileCommand, graphics::MissileCommandDisplayColour},
 };
 
 mod audio;
@@ -22,19 +21,22 @@ impl EmulatorHost {
         }
     }
 
-    pub fn init(&mut self, rom_file: &PathBuf) {
-        self.machine.load_rom(rom_file, 0);
+    pub fn init(&mut self, rom_file: &PathBuf, load_rom_at: Address) {
+        self.machine.load_rom(rom_file, load_rom_at);
     }
 
     pub fn run(&mut self, disassemble_mode: bool) {
         if disassemble_mode {
+            println!("Disassembling...");
             self.disassemble_mode();
         } else {
+            println!("Executing...");
             self.run_mode();
         }
     }
 
     fn disassemble_mode(&mut self) {
+        self.machine.initialise_pc_to(0x5001);
         loop {
             if self.machine.disassemble_step() {
                 return
@@ -43,6 +45,8 @@ impl EmulatorHost {
     }
 
     fn run_mode(&mut self) {
+        self.machine.reset_machine();
+        
         let (mut rl, thread) = raylib::init()
             .size(
                 self.machine.display_params().width().into(),
