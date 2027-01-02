@@ -88,6 +88,7 @@ impl Bus {
                 }
                 // Acknowledge interrupt
                 0x4D00 => {
+                    println!("INT ACK");
                     self.irq_pending = false;
                 }
                 0x5000..0x7FFF => {
@@ -198,6 +199,13 @@ impl Bus {
     /// replicate the MADSEL handling.
     pub fn read_memory_range(&self, addr_start: Address, addr_end: Address) -> &[Byte] {
         &self.memory[addr_start as usize..(addr_end as usize + 1)]
+    }
+
+    pub fn display_memory_range(&self, addr_start: Address, addr_end: Address) {
+        let rng = self.read_memory_range(addr_start, addr_end);
+        for (i, b) in rng.iter().enumerate() {
+            println!("{:#06x}: {:#04x}", i, b);
+        }
     }
 
     /// Reads an instruction from memory.

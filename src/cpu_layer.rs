@@ -18,6 +18,9 @@ pub struct CPU6502 {
     execution_start: Address,
     // Returning the number of "cycles" taken to execute the operation
     instructions: [fn(&mut CPU6502, &mut Bus, bool, bool) -> u32; 256],
+
+    // XXX Kinda janky
+    previous_int_disable: bool,
 }
 
 impl CPU6502 {
@@ -28,12 +31,13 @@ impl CPU6502 {
             // (p27 of the programming manual, plus https://6502.org/forum/viewtopic.php?t=7794
             // and https://www.falstad.com/6502/flags.html)
             psr: 0b00100000,
-            sp: 0,
+            sp: 0xFF,
             idx_x: 0,
             idx_y: 0,
             pc: 0,
             execution_complete: false,
             execution_start: 0,
+            previous_int_disable: false,
             instructions: [
                 CPU6502::brk,
                 // 0x01
@@ -573,8 +577,8 @@ impl CPU6502 {
 
     /// Jumps to an IRQ routine, if any IRQs are pending, respecting the value of the interrupt-disabled flag.
     pub fn service_irq(&mut self, bus: &mut Bus) {
-        if bus.irq_pending && !self.interrupt_flag() {
-            println!("[CPU] Servicing IRQ");
+        if bus.irq_pending && !self.interrupt_flag() && !self.previous_int_disable {
+            //println!("[CPU] Servicing IRQ");
             self.assign_interrupt(true);
             self.push(bus, self.pch());
             self.push(bus, self.pcl());
@@ -587,7 +591,7 @@ impl CPU6502 {
 
     /// Jumps to the NMI routine
     pub fn service_nmi(&mut self, bus: &mut Bus) {
-        println!("[CPU] Servicing NMI");
+        //println!("[CPU] Servicing NMI");
         self.assign_interrupt(true);
         self.push(bus, self.pch());
         self.push(bus, self.pcl());
@@ -604,6 +608,7 @@ impl CPU6502 {
         include_disassembly: bool,
     ) -> u32 {
         let instr_byte = bus.load_instruction(self.pc);
+        self.previous_int_disable = self.interrupt_flag();
         (self.instructions[instr_byte as usize])(self, bus, execute_mode, include_disassembly)
     }
 
@@ -2004,7 +2009,6 @@ impl CPU6502 {
         // see page 123 of the MCS6500 Family Programming manual
         let offset_addr: Address = 0x0100;
         let stack_addr = offset_addr + self.sp as Address;
-        println!("Pushing {:#04x} to stack address {:#06x}", value, stack_addr);
         bus.write_memory(stack_addr, value);
         self.sp = self.sp.wrapping_sub(1);
     }
@@ -2662,6 +2666,7 @@ impl CPU6502 {
             let low = self.pull(bus);
             let high = self.pull(bus);
             self.pc = double_byte_from_two_single_bytes(low, high);
+            self.previous_int_disable = self.interrupt_flag();
         } else {
             self.inc_pc(1);
         }

@@ -125,76 +125,9 @@ impl MachineMissileCommand {
                     .cpu
                     .run_instruction(&mut self.bus, true, debug_log);
 
-
-                // XXX FOR DEBUG
-                let pc = self.cpu.pc();
-                if pc == 0x5023 {
-                    println!("[DEBUG] Resetting due to being in self-test mode!");
+                if LOG_EVERY_N_INSTRUCTIONS == 0 {
+                    self.debug_log_watchpoints();
                 }
-                if pc == 0x7B33 {
-                    println!("[DEBUG] Checking bad stack!");
-                }
-                if pc == 0x7B3A {
-                    println!("[DEBUG] Checking if we are in a software BRK!");
-                }
-                if pc == 0x7B41 {
-                    println!("[DEBUG] Checking if PC has dropped < 0x5000!");
-                }
-                if pc == 0x7B45 {
-                    println!("[DEBUG] Checking if PC has gone over 0x8000!");
-                }
-                if pc == 0x7B4B {
-                    println!("[WARN] Reset!");
-                }
-                if pc == 0x7C82 {
-                    println!("[TEST] Entering SelfTest!");
-                }
-                if pc == 0x7CF0 {
-                    println!("[WARN] BadRAM!");
-                }
-                if pc == 0x7D36 {
-                    println!("[WARN] Resetting due to Bad RAM!");
-                }
-                if pc == 0x7D39 {
-                    println!("[WARN] Checking ROM!");
-                }
-                if pc == 0x7D5F {
-                    println!("[WARN] BadROM!");
-                }
-                if pc == 0x7D98 {
-                    println!("[TEST] Checking VRAM/MADSEL!");
-                }
-                if pc == 0x7DAF {
-                    println!("[WARN] Bad VRAM Mapping!");
-                }
-                if pc == 0x7DB5 {
-                    println!("[TEST] Checking PRNG!");
-                }
-                if pc == 0x7DCD {
-                    println!("[TEST] RAM OK!");
-                }
-                if pc == 0x7DEA {
-                    println!("[TEST] Test Idle Loop!");
-                }
-                if pc == 0x7E60 {
-                    println!("[DEBUG] Resetting due to leaving self-test mode!");
-                }
-                if pc == 0x7E6B {
-                    println!("[TEST] Test Show Config!");
-                }
-                if pc == 0x7EEB {
-                    println!("[TEST] Test Scan Video!");
-                }
-                if pc == 0x7F3B {
-                    println!("[TEST] Print set bits!");
-                }
-                if pc == 0x7F62 {
-                    println!("[TEST] Test Draw Bars!");
-                }
-                if pc == 0x7F7F {
-                    println!("[TEST] Test Draw Grid!");
-                }
-
 
                 self.cycles_remaining -= cycle_count as i32;
                 self.bus.pokey_state.step_by_cycles(cycle_count);
@@ -222,6 +155,80 @@ impl MachineMissileCommand {
     pub fn frame_buffer(&self) -> Vec<MissileCommandDisplayColour> {
         self.bus
             .get_framebuffer(self.display_info.width(), self.display_info.height())
+    }
+
+    fn debug_log_watchpoints(&self) {
+        let pc = self.cpu.pc();
+        if pc == 0x5023 {
+            println!("[DEBUG] Resetting due to being in self-test mode!");
+        }
+        if pc == 0x7B33 {
+            println!("[DEBUG] Checking bad stack!");
+        }
+        if pc == 0x7B3A {
+            println!("[DEBUG] Checking if we are in a software BRK!");
+        }
+        if pc == 0x7B41 {
+            println!("[DEBUG] Checking if PC has dropped < 0x5000!");
+            //self.bus.display_memory_range(0x0100, 0x01FF);
+        }
+        if pc == 0x7B45 {
+            println!("[DEBUG] Checking if PC has gone over 0x8000!");
+        }
+        if pc == 0x7B4B {
+            println!("[WARN] Reset!");
+        }
+        if pc == 0x7C82 {
+            println!("[TEST] Entering SelfTest!");
+        }
+        if pc == 0x7CF0 {
+            println!("[WARN] BadRAM!");
+        }
+        if pc == 0x7D36 {
+            println!("[WARN] Resetting due to Bad RAM!");
+        }
+        if pc == 0x7D39 {
+            println!("[TEST] Checking ROM!");
+        }
+        if pc == 0x7D5F {
+            println!("[WARN] BadROM!");
+        }
+        if pc == 0x7D98 {
+            println!("[TEST] Good ROM!");
+        }
+        if pc == 0x7D98 {
+            println!("[TEST] Checking VRAM/MADSEL!");
+        }
+        if pc == 0x7DAF {
+            println!("[WARN] Bad VRAM Mapping!");
+        }
+        if pc == 0x7DB5 {
+            println!("[TEST] Checking PRNG!");
+        }
+        if pc == 0x7DCD {
+            println!("[TEST] RAM OK!");
+        }
+        if pc == 0x7DEA {
+            println!("[TEST] Test Idle Loop!");
+        }
+        if pc == 0x7E60 {
+            println!("[DEBUG] Resetting due to leaving self-test mode!");
+        }
+        if pc == 0x7E6B {
+            println!("[TEST] Test Show Config!");
+        }
+        if pc == 0x7EEB {
+            println!("[TEST] Test Scan Video!");
+        }
+        if pc == 0x7F3B {
+            println!("[TEST] Print set bits!");
+        }
+        if pc == 0x7F62 {
+            println!("[TEST] Test Draw Bars!");
+        }
+        if pc == 0x7F7F {
+            println!("[TEST] Test Draw Grid!");
+        }
     }
 }
 

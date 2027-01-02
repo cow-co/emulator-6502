@@ -26,3 +26,6 @@
     - What this probably indicates is that I'm pushing PCH and PCL in the wrong order. Which is not correct (per [manual page 131](https://ia600801.us.archive.org/4/items/MCS6500_Family_Programming_Manual/MCS6500_Family_Programming_Manual_text.pdf)).
     - Looks like it's an issue with how I'm decrementing the stack pointer (affecting the stack-relative addresses from which the code tries to grab PCH).
     - These could all be red herrings though. It looks from actually interrogating the progress of the program, that what might actually be happening is that interrupts are...interrupting the self test. Potentially I'm not disabling interrupts somewhere where I should be.
+      - Not correct; I'm doing those things correctly. It appears potentially a similar problem to the Space Invaders code, where the time taken to log to console is messing up the interrupt timings.
+      - oo, gnarly. Looks like because of instruction pipelining and such, the CLI actually takes effect after a one-instruction delay (see [here](https://github.com/AppleWin/AppleWin/issues/718)). This could be causing the IRQ infinite loop.
+      - Fixing that was (for now) a little janky, but it worked!
