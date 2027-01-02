@@ -7,7 +7,7 @@ use crate::{
         input::MissileCommandInput,
     },
 };
-use std::{fmt, fs::read};
+use std::{fmt, fs::read, path::PathBuf};
 
 pub mod audio;
 pub mod bus;
@@ -67,7 +67,7 @@ impl MachineMissileCommand {
     }
 
     /// Loads the given file into memory at the location the machine requires (which is generally machine-dependent)
-    pub fn load_rom(&mut self, rom_file: &str, start_addr: u16) {
+    pub fn load_rom(&mut self, rom_file: &PathBuf, start_addr: u16) {
         println!("Loading ROM...");
         let bytes = read(rom_file).expect("ROM File could not be read!");
         self.rom_end_addr = self.bus.bulk_write_memory(start_addr, &bytes);

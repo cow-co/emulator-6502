@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use raylib::prelude::*;
 
 use crate::{
@@ -20,7 +22,7 @@ impl EmulatorHost {
         }
     }
 
-    pub fn init(&mut self, rom_file: &str) {
+    pub fn init(&mut self, rom_file: &PathBuf) {
         self.machine.load_rom(rom_file, 0);
     }
 
